@@ -30,17 +30,29 @@ $loops=0
 while($true){
   try{
     $poll=[ordered]@{device_id=$cfg.device_id;purpose='poll';agent_version='0.2.0'}
+    $pollTimer=[System.Diagnostics.Stopwatch]::StartNew()
     $p=Send-AgentMessage 'poll' $poll
+    $pollTimer.Stop()
     if($null -ne $p.command){
       $job=$p.command
       if($job.action -ne 'get_system_info' -or $job.id -notmatch '^[a-f0-9-]{36}$'){
         Add-Content $trace ((Get-Date).ToString('o')+' rejected unsupported action')
       } else {
+        $cimTimer=[System.Diagnostics.Stopwatch]::StartNew()
         $sys=Get-ApprovedSystemInfo
+        $cimTimer.Stop()
         $result=[ordered]@{device_id=$cfg.device_id;purpose='result';agent_version='0.2.0';job_id=$job.id;result=$sys}
+        $resultTimer=[System.Diagnostics.Stopwatch]::StartNew()
         $ack=Send-AgentMessage 'result' $result
+        $resultTimer.Stop()
         if($ack.ok -and $ack.received){Add-Content $trace ((Get-Date).ToString('o')+' get_system_info completed')}
         else{Add-Content $trace ((Get-Date).ToString('o')+' get_system_info not acknowledged')}
+        try {
+          $timing=('diagnostic_timing poll_ms={0} cim_ms={1} result_ms={2}' -f $pollTimer.ElapsedMilliseconds,$cimTimer.ElapsedMilliseconds,$resultTimer.ElapsedMilliseconds)
+          Add-Content $trace ((Get-Date).ToString('o')+' '+$timing)
+        } catch {
+          # Optional telemetry must not change the diagnostic outcome.
+        }
       }
     }
   } catch {
