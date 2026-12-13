@@ -1,0 +1,56 @@
+name: POC4 isolated Windows fixture qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify synthetic deletion and restoration lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path ([System.IO.Path]::GetTempPath()) ('aimb-poc4-test-' + [guid]::NewGuid().ToString('N'))
+          [void][System.IO.Directory]::CreateDirectory($root)
+          $file = Join-Path $root 'fixture.txt'
+          $neighbor = Join-Path $root 'neighbor.txt'
+          $backup = Join-Path $root 'fixture.backup'
+          try {
+              [System.IO.File]::WriteAllText($file, 'Synthetic POC4 fixture')
+              [System.IO.File]::WriteAllText($neighbor, 'Synthetic neighbor')
+              $initial = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+              $neighborHash = (Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash
+              [System.IO.File]::Copy($file, $backup, $false)
+              if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $initial) { throw 'Backup mismatch' }
+              Write-Output 'PASS 1: initial fixture and exact backup'
+              [System.IO.File]::Delete($file)
+              if ([System.IO.File]::Exists($file)) { throw 'Synthetic fixture still present' }
+              Write-Output 'PASS 2: synthetic fixture absent after deletion'
+              $missing = $false
+              try { [void][System.IO.File]::ReadAllText($file) }
+              catch [System.IO.FileNotFoundException] { $missing = $true }
+              if (-not $missing) { throw 'Missing file not reported' }
+              Write-Output 'PASS 3: missing fixture reported'
+              [System.IO.File]::Copy($backup, $file, $false)
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $initial) { throw 'Restoration mismatch' }
+              Write-Output 'PASS 4: SHA256 exact restoration'
+              $collision = $false
+              try { [System.IO.File]::Copy($backup, $file, $false) }
+              catch [System.IO.IOException] { $collision = $true }
+              if (-not $collision -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $initial) { throw 'Collision check failed' }
+              Write-Output 'PASS 5: exclusive restoration refuses overwrite'
+              if ((Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash -ne $neighborHash) { throw 'Neighbor changed' }
+              if (@(Get-ChildItem -LiteralPath $root -Force).Count -ne 3) { throw 'Unexpected inventory' }
+              Write-Output 'PASS 6: neighbor and inventory intact'
+              Write-Output '6/6 PASS: standalone synthetic fixture only; no AIMB agent or remote transport tested'
+          } finally {
+              foreach ($p in @($file, $backup, $neighbor)) {
+                  if ([System.IO.File]::Exists($p)) { [System.IO.File]::Delete($p) }
+              }
+              [System.IO.Directory]::Delete($root, $false)
+          }
