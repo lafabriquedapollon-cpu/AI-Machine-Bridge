@@ -1,0 +1,78 @@
+name: P4 diagnostic offline qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout pinned diagnostic candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a58c33cda351fefa9ef48a907459e47271a82c99
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Run offline component qualification
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Source = Join-Path $env:GITHUB_WORKSPACE 'command-agent.ps1'
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($Source, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -ne 0) { throw 'Source syntax invalid' }
+          $expected = @'
+          try {
+                    $timing=('diagnostic_timing poll_ms={0} cim_ms={1} result_ms={2}' -f $pollTimer.ElapsedMilliseconds,$cimTimer.ElapsedMilliseconds,$resultTimer.ElapsedMilliseconds)
+                    Add-Content $trace ((Get-Date).ToString('o')+' '+$timing)
+                  } catch {
+                    # Optional telemetry must not change the diagnostic outcome.
+                  }
+          '@
+          $normalize = { param($s) (($s -split '\r?\n' | ForEach-Object { $_.Trim() }) -join "`n").Trim() }
+          $found = @($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.TryStatementAst]}, $true) | Where-Object { (& $normalize $_.Extent.Text) -ceq (& $normalize $expected) })
+          if ($found.Count -ne 1) { throw 'Expected telemetry block not found exactly once' }
+          Write-Output 'PASS 1: source syntax and exact telemetry block'
+          function Test-Telemetry([long]$Poll,[long]$Cim,[long]$Result,[bool]$FailWrite) {
+              $pollTimer = [pscustomobject]@{ElapsedMilliseconds=$Poll}
+              $cimTimer = [pscustomobject]@{ElapsedMilliseconds=$Cim}
+              $resultTimer = [pscustomobject]@{ElapsedMilliseconds=$Result}
+              $trace = 'memory-only'
+              $capture = [System.Collections.Generic.List[string]]::new()
+              function Add-Content($Path,$Value) {
+                  if ($Path -ne 'memory-only') { throw 'Unexpected path' }
+                  if ($FailWrite) { throw 'Synthetic write failure' }
+                  $capture.Add([string]$Value)
+              }
+              try {
+                    $timing=('diagnostic_timing poll_ms={0} cim_ms={1} result_ms={2}' -f $pollTimer.ElapsedMilliseconds,$cimTimer.ElapsedMilliseconds,$resultTimer.ElapsedMilliseconds)
+                    Add-Content $trace ((Get-Date).ToString('o')+' '+$timing)
+                  } catch {
+                    # Optional telemetry must not change the diagnostic outcome.
+                  }
+              if ($FailWrite) {
+                  if ($capture.Count -ne 0) { throw 'Unexpected record after write failure' }
+              } else {
+                  $suffix = " diagnostic_timing poll_ms=$Poll cim_ms=$Cim result_ms=$Result"
+                  if ($capture.Count -ne 1 -or -not $capture[0].EndsWith($suffix)) { throw 'Incorrect telemetry format' }
+              }
+          }
+          Test-Telemetry 100 20 200 $false
+          Write-Output 'PASS 2: normal synthetic timing'
+          Test-Telemetry 0 0 0 $false
+          Write-Output 'PASS 3: zero millisecond values'
+          Test-Telemetry 12000 110 12000 $false
+          Write-Output 'PASS 4: large timing values'
+          Test-Telemetry 100 20 200 $true
+          Write-Output 'PASS 5: optional telemetry write failure contained'
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          Start-Sleep -Milliseconds 25
+          $sw.Stop()
+          if ($sw.ElapsedMilliseconds -le 0 -or $sw.IsRunning) { throw 'Stopwatch check failed' }
+          Write-Output 'PASS 6: native monotonic stopwatch'
+          Write-Output '6/6 PASS - offline component checks only; agent not executed'
