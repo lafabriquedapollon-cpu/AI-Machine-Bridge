@@ -1,0 +1,50 @@
+name: POC3 isolated Windows fixture qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify synthetic modify and restore lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path ([System.IO.Path]::GetTempPath()) ('aimb-ci-' + [guid]::NewGuid().ToString('N'))
+          [void][System.IO.Directory]::CreateDirectory($root)
+          $file = Join-Path $root 'fixture.txt'
+          $backup = Join-Path $root 'fixture.backup'
+          $neighbor = Join-Path $root 'neighbor.txt'
+          try {
+              [System.IO.File]::WriteAllText($file, 'Synthetic initial fixture')
+              [System.IO.File]::WriteAllText($neighbor, 'Synthetic neighbor')
+              $initial = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+              $neighborHash = (Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash
+              if ($initial.Length -ne 64) { throw 'Initial hash invalid' }
+              Write-Output 'PASS 1: initial fixture and SHA256'
+              [System.IO.File]::Copy($file, $backup, $false)
+              if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $initial) { throw 'Backup mismatch' }
+              Write-Output 'PASS 2: exact backup'
+              [System.IO.File]::WriteAllText($file, 'Synthetic modified fixture')
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $initial) { throw 'Modification not observed' }
+              if ([System.IO.File]::ReadAllText($file) -cne 'Synthetic modified fixture') { throw 'Unexpected modified content' }
+              Write-Output 'PASS 3: fixed synthetic modification'
+              [System.IO.File]::Copy($backup, $file, $true)
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $initial) { throw 'Restore mismatch' }
+              Write-Output 'PASS 4: exact restoration'
+              if ((Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash -ne $neighborHash) { throw 'Neighbor changed' }
+              Write-Output 'PASS 5: neighboring fixture unchanged'
+              if (@(Get-ChildItem -LiteralPath $root -Force).Count -ne 3) { throw 'Unexpected fixture inventory' }
+              Write-Output 'PASS 6: isolated fixture inventory'
+              Write-Output '6/6 PASS: standalone synthetic fixture; no AIMB agent or remote transport tested'
+          } finally {
+              foreach ($p in @($file, $backup, $neighbor)) {
+                  if ([System.IO.File]::Exists($p)) { [System.IO.File]::Delete($p) }
+              }
+              [System.IO.Directory]::Delete($root, $false)
+          }
