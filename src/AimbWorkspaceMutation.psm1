@@ -20,6 +20,19 @@ function Assert-LocalIntent($Root,$Name,$Id,$Action,$Before,$After,$Approved) {
     $intent = @('aimb-local-v1',$Root,$Name,$Id,$Action,$Before,$After) -join [char]10
     if ((Get-LocalSha ([Text.Encoding]::UTF8.GetBytes($intent))) -cne $Approved) { throw 'approval_mismatch' }
 }
+# Local verification boundary only: the trusted caller supplies an independently
+# admitted public key, never a key from the requested operation. CI keys are
+# ephemeral. This does not establish production key enrollment or owner consent.
+function Assert-LocalSignature([string]$Digest,[long]$Expires,[byte[]]$Signature,[Security.Cryptography.RSA]$TrustedKey) {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if ($Expires -le $now -or $Expires -gt ($now + 300)) { throw 'approval_expired_or_unbounded' }
+    if ($null -eq $TrustedKey -or $TrustedKey.KeySize -lt 2048 -or
+        $null -eq $Signature -or $Signature.Length -ne ($TrustedKey.KeySize / 8)) { throw 'approval_signature_invalid' }
+    $message = @('aimb-local-signature-v1',$Digest,$Expires.ToString([Globalization.CultureInfo]::InvariantCulture)) -join [char]10
+    $valid = $TrustedKey.VerifyData([Text.Encoding]::UTF8.GetBytes($message),$Signature,
+        [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    if (-not $valid) { throw 'approval_signature_invalid' }
+}
 function Assert-LocalSnapshot($Root,$Name,$Expected) {
     $r = Read-AimbWorkspaceText -Root $Root -Name $Name
     if ($r.file_sha256 -cne $Expected) { throw 'stale_hash' }
@@ -64,11 +77,15 @@ function Invoke-AimbLocalTextChange {
         [Parameter(Mandatory)][string]$ExpectedBefore,
         [Parameter(Mandatory)][string]$ExpectedAfter,
         [Parameter(Mandatory)][string]$ApprovedDigest,
+        [Parameter(Mandatory)][long]$ApprovalExpiresUtc,
+        [Parameter(Mandatory)][byte[]]$ApprovalSignature,
+        [Parameter(Mandatory)][Security.Cryptography.RSA]$TrustedApprovalKey,
         [AllowEmptyString()][string]$NewText
     )
     if ($Root -notmatch '^[A-Za-z]:\\' -or $Root -match '[\r\n]') { throw 'root_not_local' }
     $rootPath = [IO.Path]::GetFullPath($Root)
     Assert-LocalIntent $rootPath $Name $OperationId $Action $ExpectedBefore $ExpectedAfter $ApprovedDigest
+    Assert-LocalSignature $ApprovedDigest $ApprovalExpiresUtc $ApprovalSignature $TrustedApprovalKey
     $utf8 = New-Object Text.UTF8Encoding($false,$true)
     if ($Action -ceq 'modify') {
         if (-not $PSBoundParameters.ContainsKey('NewText')) { throw 'new_text_required' }
@@ -94,6 +111,7 @@ function Invoke-AimbLocalTextChange {
         foreach ($entry in $chain) { $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($entry)) }
         $lockPath = Join-Path $directory.FullName '.aimb-local-mutation.lock'
         $lock = New-Object IO.FileStream($lockPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+        Assert-LocalSignature $ApprovedDigest $ApprovalExpiresUtc $ApprovalSignature $TrustedApprovalKey
         $target = Join-Path $directory.FullName $Name
         $txn = Join-Path $directory.FullName ('aimb-txn-' + $OperationId)
         $backup = Join-Path $txn 'original.txt'
