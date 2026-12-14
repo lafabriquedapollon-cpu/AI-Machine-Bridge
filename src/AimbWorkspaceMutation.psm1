@@ -32,6 +32,28 @@ function Assert-Absent($Path) {
         if ($null -ne $e -and $e.Exception -isnot [System.Management.Automation.ItemNotFoundException]) { throw $e }
     }
 }
+# Immutable phase records, protected by the trusted private directory ACL.
+# These are not cryptographically authenticated records against a local writer.
+function Get-TransactionRecord($Root,$Name,$Id,$Action,$Before,$After) {
+    @('aimb-transaction-v1',$Root,$Name,$Id,$Action,$Before,$After) -join [char]10
+}
+function Write-TransactionRecord($Txn,$RecordName,$Value) {
+    $utf8 = New-Object Text.UTF8Encoding($false,$true)
+    $bytes = $utf8.GetBytes($Value)
+    if ($bytes.Length -gt 8192) { throw 'record_too_large' }
+    $p = Join-Path $Txn $RecordName
+    $s = [IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try { $s.Write($bytes,0,$bytes.Length); $s.Flush($true) } finally { $s.Dispose() }
+    Assert-TransactionRecord $Txn $RecordName $Value
+}
+function Assert-TransactionRecord($Txn,$RecordName,$Expected) {
+    try { $r = Read-AimbWorkspaceText -Root $Txn -Name $RecordName }
+    catch [System.Management.Automation.ItemNotFoundException] { throw 'transaction_record_missing' }
+    $utf8 = New-Object Text.UTF8Encoding($false,$true)
+    if ($r.content -cne $Expected -or $r.file_sha256 -cne (Get-LocalSha ($utf8.GetBytes($Expected)))) {
+        throw 'transaction_record_mismatch'
+    }
+}
 function Invoke-AimbLocalTextChange {
     [CmdletBinding()]
     param(
@@ -80,6 +102,8 @@ function Invoke-AimbLocalTextChange {
             Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
             [void][IO.Directory]::CreateDirectory($txn)
             $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($txn))
+            $record = Get-TransactionRecord $directory.FullName $Name $OperationId $Action $ExpectedBefore $ExpectedAfter
+            Write-TransactionRecord $txn 'intent.txt' $record
             if ($Action -ceq 'modify') {
                 $stage = Join-Path $txn 'stage.txt'
                 $s = [IO.File]::Open($stage,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -94,22 +118,33 @@ function Invoke-AimbLocalTextChange {
                 Assert-Absent $target
             }
             Assert-LocalSnapshot $txn 'original.txt' $ExpectedBefore
+            Write-TransactionRecord $txn 'committed.txt' $record
         } else {
             # Recovery is a distinct, explicitly approved operation. Never overwrite
             # a newly recreated name or automatically replay a failed transaction.
             $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($txn))
+            $originalAction = if ($Action -ceq 'restore-modify') { 'modify' } else { 'remove' }
+            $record = Get-TransactionRecord $directory.FullName $Name $OperationId $originalAction $ExpectedAfter $ExpectedBefore
+            Assert-TransactionRecord $txn 'intent.txt' $record
+            Assert-TransactionRecord $txn 'committed.txt' $record
+            Assert-Absent (Join-Path $txn 'restore-intent.txt')
+            Assert-Absent (Join-Path $txn 'restored.txt')
             Assert-LocalSnapshot $txn 'original.txt' $ExpectedAfter
+            $restoreRecord = Get-TransactionRecord $directory.FullName $Name $OperationId $Action $ExpectedBefore $ExpectedAfter
             if ($Action -ceq 'restore-modify') {
                 $displaced = Join-Path $txn 'displaced.txt'
                 Assert-Absent $displaced
                 Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
+                Write-TransactionRecord $txn 'restore-intent.txt' $restoreRecord
                 [IO.File]::Replace($backup,$target,$displaced,$false)
                 Assert-LocalSnapshot $txn 'displaced.txt' $ExpectedBefore
             } else {
                 Assert-Absent $target
+                Write-TransactionRecord $txn 'restore-intent.txt' $restoreRecord
                 [IO.File]::Move($backup,$target)
             }
             Assert-LocalSnapshot $directory.FullName $Name $ExpectedAfter
+            Write-TransactionRecord $txn 'restored.txt' $restoreRecord
         }
         [ordered]@{ok=$true; action=$Action; filename=$Name; operation_id=$OperationId; before_sha256=$ExpectedBefore; after_sha256=$ExpectedAfter}
     } finally {

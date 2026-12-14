@@ -53,9 +53,32 @@ try {
     Assert-True ($r.ok -and $r.after_sha256 -ceq $h2 -and [IO.File]::ReadAllText($target,$utf8) -ceq $two) 'actual modification'
     Assert-True ((Get-FileHash -LiteralPath (Join-Path $txn1 'original.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'exact original backup'
     Assert-Refused { RunChange $id1 'modify' $h1 $h2 (Approve $id1 'modify' $h1 $h2) $two } 'destination_exists' 'duplicate transaction refused'
+    $intent1=Join-Path $txn1 'intent.txt'
+    $commit1=Join-Path $txn1 'committed.txt'
+    Assert-True ([IO.File]::Exists($intent1) -and [IO.File]::Exists($commit1) -and
+        [IO.File]::ReadAllText($intent1,$utf8) -ceq [IO.File]::ReadAllText($commit1,$utf8)) 'durable intent and commit records match'
+    $other=Join-Path $root 'other.txt'
+    try {
+        [IO.File]::WriteAllText($other,$two,$utf8)
+        $wrongNameApproval=HashText (@('aimb-local-v1',$root,'other.txt',$id1,'restore-modify',$h2,$h1) -join [char]10)
+        Assert-Refused { Invoke-AimbLocalTextChange -Root $root -Name 'other.txt' -OperationId $id1 -Action 'restore-modify' -ExpectedBefore $h2 -ExpectedAfter $h1 -ApprovedDigest $wrongNameApproval } 'transaction_record_mismatch' 'restore to different name refused'
+        Assert-True ([IO.File]::ReadAllText($other,$utf8) -ceq $two) 'other file unchanged'
+    } finally { if ([IO.File]::Exists($other)) { [IO.File]::Delete($other) } }
+    $originalRecord=[IO.File]::ReadAllText($commit1,$utf8)
+    [IO.File]::WriteAllText($commit1,'invalid record',$utf8)
+    try {
+        Assert-Refused { RunChange $id1 'restore-modify' $h2 $h1 (Approve $id1 'restore-modify' $h2 $h1) '' } 'transaction_record_mismatch' 'corrupt commit record refused'
+    } finally { [IO.File]::WriteAllText($commit1,$originalRecord,$utf8) }
+    [IO.File]::Delete($commit1)
+    try {
+        Assert-Refused { RunChange $id1 'restore-modify' $h2 $h1 (Approve $id1 'restore-modify' $h2 $h1) '' } 'transaction_record_missing' 'incomplete commit refuses automatic recovery'
+        Assert-True ([IO.File]::ReadAllText($target,$utf8) -ceq $two -and [IO.File]::Exists((Join-Path $txn1 'original.txt'))) 'incomplete transaction preserves target and backup'
+    } finally { [IO.File]::WriteAllText($commit1,$originalRecord,$utf8) }
     $r=RunChange $id1 'restore-modify' $h2 $h1 (Approve $id1 'restore-modify' $h2 $h1) ''
     Assert-True ($r.ok -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'explicit restore after modification'
     Assert-True ((Get-FileHash -LiteralPath (Join-Path $txn1 'displaced.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h2) 'displaced version retained'
+    Assert-True ([IO.File]::Exists((Join-Path $txn1 'restore-intent.txt')) -and [IO.File]::Exists((Join-Path $txn1 'restored.txt'))) 'durable restore records present'
+    Assert-Refused { RunChange $id1 'restore-modify' $h2 $h1 (Approve $id1 'restore-modify' $h2 $h1) '' } 'destination_exists' 'completed restore replay refused'
     $r=RunChange $id2 'remove' $h1 'absent' (Approve $id2 'remove' $h1 'absent') ''
     Assert-True ($r.ok -and -not [IO.File]::Exists($target) -and (Get-FileHash -LiteralPath (Join-Path $txn2 'original.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'actual reversible removal'
     [IO.File]::WriteAllText($target,$two,$utf8)
@@ -79,7 +102,7 @@ try {
         Assert-True ($blocked -and [IO.File]::Exists($target) -and -not [IO.Directory]::Exists($txn3)) 'cooperative concurrent mutation refused'
     } finally { $held.Dispose(); [IO.File]::Delete($lock) }
     Assert-True ((Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash -ceq $nh) 'neighbor unchanged'
-    Write-Output '15/15 PASS: local mutation and recovery component; not remote AIMB authorization'
+    Write-Output '23/23 PASS: local mutation and recovery component; not remote AIMB authorization'
 } finally {
     # Only known synthetic paths in this job. Preserve evidence on failure in logs.
     foreach ($p in @($target,$neighbor,(Join-Path $root '.aimb-local-mutation.lock'))) {
@@ -87,7 +110,7 @@ try {
     }
     foreach ($d in @($txn1,$txn2,$txn3)) {
         if ([IO.Directory]::Exists($d)) {
-            foreach ($name in @('original.txt','stage.txt','displaced.txt')) {
+            foreach ($name in @('original.txt','stage.txt','displaced.txt','intent.txt','committed.txt','restore-intent.txt','restored.txt')) {
                 $p=Join-Path $d $name
                 if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) }
             }
