@@ -73,7 +73,7 @@ function Invoke-AimbLocalTextChange {
         [Parameter(Mandatory)][string]$Root,
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$OperationId,
-        [Parameter(Mandatory)][ValidateSet('modify','remove','restore-modify','restore-remove')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('modify','remove','restore-modify','restore-remove','inspect-modify','inspect-remove','reconcile-modify','reconcile-remove')][string]$Action,
         [Parameter(Mandatory)][string]$ExpectedBefore,
         [Parameter(Mandatory)][string]$ExpectedAfter,
         [Parameter(Mandatory)][string]$ApprovedDigest,
@@ -83,6 +83,7 @@ function Invoke-AimbLocalTextChange {
         [AllowEmptyString()][string]$NewText
     )
     if ($Root -notmatch '^[A-Za-z]:\\' -or $Root -match '[\r\n]') { throw 'root_not_local' }
+    if ($Action -cnotin @('modify','remove','restore-modify','restore-remove','inspect-modify','inspect-remove','reconcile-modify','reconcile-remove')) { throw 'intent_not_allowed' }
     $rootPath = [IO.Path]::GetFullPath($Root)
     Assert-LocalIntent $rootPath $Name $OperationId $Action $ExpectedBefore $ExpectedAfter $ApprovedDigest
     Assert-LocalSignature $ApprovedDigest $ApprovalExpiresUtc $ApprovalSignature $TrustedApprovalKey
@@ -96,6 +97,8 @@ function Invoke-AimbLocalTextChange {
     if (($Action -ceq 'remove' -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -ne 'absent')) -or
         ($Action -ceq 'restore-remove' -and ($ExpectedBefore -ne 'absent' -or $ExpectedAfter -eq 'absent')) -or
         ($Action -ceq 'restore-modify' -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -eq 'absent' -or $ExpectedBefore -ceq $ExpectedAfter))) { throw 'intent_not_allowed' }
+    if (($Action -cin @('inspect-modify','reconcile-modify') -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -eq 'absent' -or $ExpectedBefore -ceq $ExpectedAfter)) -or
+        ($Action -cin @('inspect-remove','reconcile-remove') -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -ne 'absent'))) { throw 'intent_not_allowed' }
     $directory = Get-Item -LiteralPath $rootPath -Force -ErrorAction Stop
     if (-not $directory.PSIsContainer -or $null -eq $directory.Parent) { throw 'root_not_private_directory' }
     $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($rootPath))
@@ -137,6 +140,35 @@ function Invoke-AimbLocalTextChange {
             }
             Assert-LocalSnapshot $txn 'original.txt' $ExpectedBefore
             Write-TransactionRecord $txn 'committed.txt' $record
+        } elseif ($Action -cin @('inspect-modify','inspect-remove','reconcile-modify','reconcile-remove')) {
+            # Local-only, independently signed inspection/reconciliation. Never
+            # reapply an interrupted mutation. Only acknowledge exact applied
+            # state, with the original intent and both expected hashes present.
+            $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($txn))
+            $originalAction = if ($Action -cin @('inspect-modify','reconcile-modify')) { 'modify' } else { 'remove' }
+            $record = Get-TransactionRecord $directory.FullName $Name $OperationId $originalAction $ExpectedBefore $ExpectedAfter
+            Assert-TransactionRecord $txn 'intent.txt' $record
+            foreach ($marker in @('committed.txt','restore-intent.txt','restored.txt','displaced.txt','stage.txt','reconcile-intent.txt')) {
+                Assert-Absent (Join-Path $txn $marker)
+            }
+            Assert-LocalSnapshot $txn 'original.txt' $ExpectedBefore
+            if ($originalAction -ceq 'modify') {
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedAfter
+            } else { Assert-Absent $target }
+            if ($Action -cin @('inspect-modify','inspect-remove')) {
+                return [ordered]@{ok=$true; action=$Action; state='pending_applied'; filename=$Name; operation_id=$OperationId; before_sha256=$ExpectedBefore; after_sha256=$ExpectedAfter; business_file_changed=$false}
+            }
+            Assert-LocalSignature $ApprovedDigest $ApprovalExpiresUtc $ApprovalSignature $TrustedApprovalKey
+            $reconcileRecord = Get-TransactionRecord $directory.FullName $Name $OperationId $Action $ExpectedBefore $ExpectedAfter
+            Write-TransactionRecord $txn 'reconcile-intent.txt' $reconcileRecord
+            # Recheck exact bytes before recording the already-applied commit.
+            # If this phase itself is interrupted, leave the marker and HOLD.
+            Assert-LocalSnapshot $txn 'original.txt' $ExpectedBefore
+            if ($originalAction -ceq 'modify') {
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedAfter
+            } else { Assert-Absent $target }
+            Write-TransactionRecord $txn 'committed.txt' $record
+            return [ordered]@{ok=$true; action=$Action; state='reconciled'; filename=$Name; operation_id=$OperationId; before_sha256=$ExpectedBefore; after_sha256=$ExpectedAfter; business_file_changed=$false}
         } else {
             # Recovery is a distinct, explicitly approved operation. Never overwrite
             # a newly recreated name or automatically replay a failed transaction.

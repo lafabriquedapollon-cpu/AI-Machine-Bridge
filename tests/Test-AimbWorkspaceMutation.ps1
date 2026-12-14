@@ -124,6 +124,19 @@ try {
     Assert-Refused { RunChange $id1 'restore-modify' $h2 $h1 (Approve $id1 'restore-modify' $h2 $h1) '' } 'destination_exists' 'completed restore replay refused'
     $r=RunChange $id2 'remove' $h1 'absent' (Approve $id2 'remove' $h1 'absent') ''
     Assert-True ($r.ok -and -not [IO.File]::Exists($target) -and (Get-FileHash -LiteralPath (Join-Path $txn2 'original.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'actual reversible removal'
+    # Model a missing commit record after an applied removal. The process-crash
+    # test separately covers actual termination after an applied modification.
+    $commit2=Join-Path $txn2 'committed.txt'
+    [IO.File]::Delete($commit2)
+    $r=RunChange $id2 'inspect-remove' $h1 'absent' (Approve $id2 'inspect-remove' $h1 'absent') ''
+    Assert-True ($r.ok -and $r.state -ceq 'pending_applied' -and -not [IO.File]::Exists($commit2)) 'inspection of applied removal leaves pending marker absent'
+    [IO.File]::WriteAllText($target,$two,$utf8)
+    try {
+        Assert-Refused { RunChange $id2 'reconcile-remove' $h1 'absent' (Approve $id2 'reconcile-remove' $h1 'absent') '' } 'destination_exists' 'removal reconciliation refuses recreated target'
+        Assert-True ([IO.File]::ReadAllText($target,$utf8) -ceq $two -and -not [IO.File]::Exists($commit2)) 'recreated target preserved during reconciliation refusal'
+    } finally { [IO.File]::Delete($target) }
+    $r=RunChange $id2 'reconcile-remove' $h1 'absent' (Approve $id2 'reconcile-remove' $h1 'absent') ''
+    Assert-True ($r.ok -and $r.state -ceq 'reconciled' -and -not [IO.File]::Exists($target) -and [IO.File]::Exists($commit2) -and (Get-FileHash -LiteralPath (Join-Path $txn2 'original.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'removal reconciled without another removal'
     [IO.File]::WriteAllText($target,$two,$utf8)
     Assert-Refused { RunChange $id2 'restore-remove' 'absent' $h1 (Approve $id2 'restore-remove' 'absent' $h1) '' } 'destination_exists' 'restore refuses recreated target'
     Assert-True ([IO.File]::ReadAllText($target,$utf8) -ceq $two) 'recreated target unchanged'
@@ -145,7 +158,7 @@ try {
         Assert-True ($blocked -and [IO.File]::Exists($target) -and -not [IO.Directory]::Exists($txn3)) 'cooperative concurrent mutation refused'
     } finally { $held.Dispose(); [IO.File]::Delete($lock) }
     Assert-True ((Get-FileHash -LiteralPath $neighbor -Algorithm SHA256).Hash -ceq $nh) 'neighbor unchanged'
-    Write-Output '29/29 PASS: local mutation and recovery component; not remote AIMB authorization'
+    Write-Output '33/33 PASS: local mutation and recovery component; not remote AIMB authorization'
 } finally {
     # Only known synthetic paths in this job. Preserve evidence on failure in logs.
     foreach ($p in @($target,$neighbor,(Join-Path $root '.aimb-local-mutation.lock'))) {
@@ -153,7 +166,7 @@ try {
     }
     foreach ($d in @($txn1,$txn2,$txn3)) {
         if ([IO.Directory]::Exists($d)) {
-            foreach ($name in @('original.txt','stage.txt','displaced.txt','intent.txt','committed.txt','restore-intent.txt','restored.txt')) {
+            foreach ($name in @('original.txt','stage.txt','displaced.txt','intent.txt','committed.txt','restore-intent.txt','restored.txt','reconcile-intent.txt')) {
                 $p=Join-Path $d $name
                 if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) }
             }

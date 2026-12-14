@@ -87,11 +87,33 @@ try {
     Assert-Refused { Invoke-TestChange 'modify' $h1 $h2 $two } 'destination_exists' 'fresh process refuses replay of pending operation'
     Assert-Refused { Invoke-TestChange 'restore-modify' $h2 $h1 '' } 'transaction_record_missing' 'fresh process refuses uncommitted restoration'
     Assert-True ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h2 -and (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1 -and -not [IO.File]::Exists($commit) -and -not [IO.File]::Exists($lock)) 'failed recovery preserves both versions and pending state'
-    Write-Output '8/8 PASS: real process termination at instrumented mutation boundary; no remote authorization'
+    $r=Invoke-TestChange 'inspect-modify' $h1 $h2 ''
+    Assert-True ($r.ok -and $r.state -ceq 'pending_applied' -and -not $r.business_file_changed -and -not [IO.File]::Exists($commit)) 'signed inspection identifies applied pending state without committing'
+    [IO.File]::WriteAllText($target,'unexpected third version',$utf8)
+    try {
+        Assert-Refused { Invoke-TestChange 'reconcile-modify' $h1 $h2 '' } 'stale_hash' 'changed target refuses reconciliation'
+        Assert-True ([IO.File]::ReadAllText($target,$utf8) -ceq 'unexpected third version' -and -not [IO.File]::Exists($commit)) 'unexpected target preserved'
+    } finally { [IO.File]::WriteAllText($target,$two,$utf8) }
+    [IO.File]::WriteAllText($backup,'unexpected backup',$utf8)
+    try {
+        Assert-Refused { Invoke-TestChange 'reconcile-modify' $h1 $h2 '' } 'stale_hash' 'changed backup refuses reconciliation'
+    } finally { [IO.File]::WriteAllText($backup,$one,$utf8) }
+    $pendingMarker=Join-Path $txn 'reconcile-intent.txt'
+    [IO.File]::WriteAllText($pendingMarker,'prior unresolved reconciliation',$utf8)
+    try {
+        Assert-Refused { Invoke-TestChange 'reconcile-modify' $h1 $h2 '' } 'destination_exists' 'interrupted reconciliation remains HOLD'
+    } finally { [IO.File]::Delete($pendingMarker) }
+    $r=Invoke-TestChange 'reconcile-modify' $h1 $h2 ''
+    Assert-True ($r.ok -and $r.state -ceq 'reconciled' -and -not $r.business_file_changed -and [IO.File]::ReadAllText($commit,$utf8) -ceq $record -and [IO.File]::Exists($pendingMarker)) 'distinct signed reconciliation commits only verified existing state'
+    Assert-True ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h2 -and (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'reconciliation leaves both file versions unchanged'
+    Assert-Refused { Invoke-TestChange 'reconcile-modify' $h1 $h2 '' } 'destination_exists' 'reconciliation replay refused'
+    $r=Invoke-TestChange 'restore-modify' $h2 $h1 ''
+    Assert-True ($r.ok -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1 -and (Get-FileHash -LiteralPath (Join-Path $txn 'displaced.txt') -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h2) 'separately signed restoration succeeds after reconciliation'
+    Write-Output '17/17 PASS: process termination and explicit local reconciliation; no remote authorization'
 } finally {
     foreach ($p in @($target,$lock)) { if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) } }
     if ([IO.Directory]::Exists($txn)) {
-        foreach ($n in @('original.txt','stage.txt','displaced.txt','intent.txt','committed.txt','restore-intent.txt','restored.txt')) {
+        foreach ($n in @('original.txt','stage.txt','displaced.txt','intent.txt','committed.txt','restore-intent.txt','restored.txt','reconcile-intent.txt')) {
             $p=Join-Path $txn $n
             if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) }
         }
