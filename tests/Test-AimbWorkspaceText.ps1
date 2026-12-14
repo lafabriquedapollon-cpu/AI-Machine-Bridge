@@ -56,7 +56,44 @@ try {
     $missing = $false
     try { [void](Read-AimbWorkspaceText -Root $root -Name 'missing.txt') } catch [System.Management.Automation.ItemNotFoundException] { $missing = $true }
     Assert-True $missing 'missing file rejected'
-    Write-Output '16/16 PASS: local product candidate on native Windows; not remote AIMB qualification'
+    [IO.File]::WriteAllText($path,'native lock check',$utf8)
+    $writer = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
+    try {
+        $blocked = $false
+        try { [void](Read-AimbWorkspaceText -Root $root -Name 'note.txt') } catch {
+            $e = $_.Exception
+            while ($null -ne $e) {
+                if ($e -is [IO.IOException] -and ($e.HResult -band 0xffff) -eq 32) { $blocked = $true; break }
+                $e = $e.InnerException
+            }
+            if (-not $blocked) { throw }
+        }
+        Assert-True $blocked 'concurrent writer refused'
+    } finally { $writer.Dispose() }
+    $r = Read-AimbWorkspaceText -Root $root -Name 'note.txt'
+    Assert-True ($r.content -ceq 'native lock check') 'read succeeds after writer closes'
+    $hard = Join-Path $root 'hard.txt'
+    try {
+        [void](New-Item -ItemType HardLink -Path $hard -Target $path -ErrorAction Stop)
+        Assert-Refused { Read-AimbWorkspaceText -Root $root -Name 'hard.txt' } 'hardlink_not_allowed' 'hardlink alias refused'
+        Assert-Refused { Read-AimbWorkspaceText -Root $root -Name 'note.txt' } 'hardlink_not_allowed' 'original with multiple links refused'
+    } finally { if ([IO.File]::Exists($hard)) { [IO.File]::Delete($hard) } }
+    $r = Read-AimbWorkspaceText -Root $root -Name 'note.txt'
+    Assert-True ($r.content -ceq 'native lock check') 'single link restored'
+    $target = Join-Path $root 'target'
+    $junction = Join-Path $root 'junction'
+    $child = Join-Path $target 'child'
+    [void][IO.Directory]::CreateDirectory($child)
+    try {
+        [void](New-Item -ItemType Junction -Path $junction -Target $target -ErrorAction Stop)
+        Assert-Refused { Read-AimbWorkspaceText -Root $junction -Name 'note.txt' } 'reparse_not_allowed' 'junction root refused'
+        Assert-Refused { Read-AimbWorkspaceText -Root (Join-Path $junction 'child') -Name 'note.txt' } 'reparse_not_allowed' 'junction ancestor refused'
+    } finally {
+        if ([IO.Directory]::Exists($junction)) { [IO.Directory]::Delete($junction,$false) }
+        [IO.Directory]::Delete($child,$false)
+        [IO.Directory]::Delete($target,$false)
+    }
+    Write-Output '23/23 PASS: local product candidate on native Windows; not remote AIMB qualification'
 } finally {
     if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($root,$false)
