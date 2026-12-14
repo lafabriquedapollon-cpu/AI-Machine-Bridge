@@ -75,6 +75,9 @@ try {
     & $exe -NoProfile -NonInteractive -File $PSCommandPath -CrashChild -Root $Root -OperationId $OperationId
     $childExit=$LASTEXITCODE
     Assert-True ($childExit -eq 77) 'child process actually terminated at commit boundary'
+    # Expected native child termination is now accounted for; do not propagate it
+    # to GitHub's outer PowerShell wrapper. Any later assertion still throws.
+    $global:LASTEXITCODE=0
     Assert-True ([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h2) 'actual modified target survived process termination'
     Assert-True ([IO.File]::Exists($backup) -and (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $h1) 'exact backup survived process termination'
     $record=@('aimb-transaction-v1',$Root,'note.txt',$OperationId,'modify',$h1,$h2) -join [char]10
@@ -98,3 +101,6 @@ try {
     $publicKey.Dispose()
     $signer.Dispose()
 }
+
+# Reached only after every assertion and cleanup succeeded.
+exit 0
