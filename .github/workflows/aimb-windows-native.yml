@@ -123,3 +123,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           & (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-SyntheticTraceModel.ps1')
+
+      - name: Validate exact R2.1 Workspace block with mocks
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:GITHUB_WORKSPACE 'tests/r21'
+          if ((Get-FileHash -LiteralPath (Join-Path $dir 'workspace-review-block.ps1') -Algorithm SHA256).Hash.ToLowerInvariant() -cne '78f4b05ff9d92051ec474ea346d8bf25f392e472d14f555958e9f041bcf23d21') { throw 'block hash mismatch' }
+          if ((Get-FileHash -LiteralPath (Join-Path $dir 'Test-MockTrace.ps1') -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'e3c36317f56377a495e158c791426bec86dcbdc12c731b8fa8c4086522200eda') { throw 'harness hash mismatch' }
+          & (Join-Path $dir 'Test-MockTrace.ps1')
