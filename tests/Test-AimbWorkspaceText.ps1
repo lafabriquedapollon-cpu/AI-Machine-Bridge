@@ -93,7 +93,51 @@ try {
         [IO.Directory]::Delete($child,$false)
         [IO.Directory]::Delete($target,$false)
     }
-    Write-Output '23/23 PASS: local product candidate on native Windows; not remote AIMB qualification'
+    $parent = Join-Path $root 'pin-parent'
+    $nested = Join-Path $parent 'pin-child'
+    $parentMoved = Join-Path $root 'pin-parent-moved'
+    $nestedMoved = Join-Path $parent 'pin-child-moved'
+    [void][IO.Directory]::CreateDirectory($nested)
+    try {
+        $parentPin = [Aimb.NativeReadHandleV2]::PinDirectory($parent)
+        try {
+            $childPin = [Aimb.NativeReadHandleV2]::PinDirectory($nested)
+            try {
+                $blocked = $false
+                try { [IO.Directory]::Move($nested,$nestedMoved) }
+                catch [IO.IOException] { $blocked = $true }
+                catch [UnauthorizedAccessException] { $blocked = $true }
+                Assert-True ($blocked -and [IO.Directory]::Exists($nested) -and -not [IO.Directory]::Exists($nestedMoved)) 'pinned root rename refused'
+                $blocked = $false
+                try { [IO.Directory]::Move($parent,$parentMoved) }
+                catch [IO.IOException] { $blocked = $true }
+                catch [UnauthorizedAccessException] { $blocked = $true }
+                Assert-True ($blocked -and [IO.Directory]::Exists($parent) -and -not [IO.Directory]::Exists($parentMoved)) 'pinned ancestor rename refused'
+            } finally { $childPin.Dispose() }
+        } finally { $parentPin.Dispose() }
+        [IO.Directory]::Move($nested,$nestedMoved)
+        Assert-True ([IO.Directory]::Exists($nestedMoved)) 'root rename succeeds after release'
+        [IO.Directory]::Move($nestedMoved,$nested)
+        [IO.Directory]::Move($parent,$parentMoved)
+        Assert-True ([IO.Directory]::Exists($parentMoved)) 'ancestor rename succeeds after release'
+        [IO.Directory]::Move($parentMoved,$parent)
+    } finally {
+        foreach ($p in @($parent,$parentMoved)) {
+            foreach ($childName in @('pin-child','pin-child-moved')) {
+                $p2 = Join-Path $p $childName
+                if ([IO.Directory]::Exists($p2)) { [IO.Directory]::Delete($p2,$false) }
+            }
+            if ([IO.Directory]::Exists($p)) { [IO.Directory]::Delete($p,$false) }
+        }
+    }
+    $sym = Join-Path $root 'symbolic.txt'
+    try {
+        [void](New-Item -ItemType SymbolicLink -Path $sym -Target $path -ErrorAction Stop)
+        Assert-Refused { Read-AimbWorkspaceText -Root $root -Name 'symbolic.txt' } 'file_not_regular' 'symbolic file refused'
+    } finally { if ([IO.File]::Exists($sym)) { [IO.File]::Delete($sym) } }
+    $r = Read-AimbWorkspaceText -Root $root -Name 'note.txt'
+    Assert-True ($r.content -ceq 'native lock check') 'read remains available after directory lease checks'
+    Write-Output '29/29 PASS: local product candidate on native Windows; not remote AIMB qualification'
 } finally {
     if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($root,$false)

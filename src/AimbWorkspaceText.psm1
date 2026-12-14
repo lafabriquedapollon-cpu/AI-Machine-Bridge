@@ -3,10 +3,11 @@ Set-StrictMode -Version Latest
 # Local-only candidate. Root is supplied by trusted local configuration, never
 # by a remote request. A separately enforced private directory ACL is required.
 # Handle checks reject multiple links and unexpected resolved paths before read.
-# They do not establish a race-free root identity against a hostile local actor.
+# Hold directory handles without delete sharing during the snapshot.
+# This is not a proof against a privileged hostile actor or changes before admission.
 # Keep the private ACL and existing runtime admission gate.
 # Inspect the actual open file, not just its pathname.
-if (-not ('Aimb.NativeReadHandleV1' -as [type])) {
+if (-not ('Aimb.NativeReadHandleV2' -as [type])) {
     Add-Type -Language CSharp -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Text;
@@ -14,7 +15,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Aimb {
-    public static class NativeReadHandleV1 {
+    public static class NativeReadHandleV2 {
         [StructLayout(LayoutKind.Sequential)]
         private struct FileInfo {
             public uint Attributes;
@@ -28,6 +29,40 @@ namespace Aimb {
         private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
         private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        private static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        public static SafeFileHandle PinDirectory(string expected) {
+            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, no delete sharing.
+            // OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT.
+            SafeFileHandle handle = CreateFileW(expected, 0x81U, 3U, IntPtr.Zero, 3U, 0x02200000U, IntPtr.Zero);
+            if (handle.IsInvalid) {
+                handle.Dispose();
+                throw new System.IO.IOException("directory_pin_unavailable");
+            }
+            try {
+                FileInfo info;
+                if (!GetFileInformationByHandle(handle, out info))
+                    throw new System.IO.IOException("directory_info_unavailable");
+                if ((info.Attributes & 0x400U) != 0 || (info.Attributes & 0x10U) == 0)
+                    throw new System.IO.IOException("directory_not_regular");
+                if (!MatchesPath(handle, expected))
+                    throw new System.IO.IOException("directory_path_mismatch");
+                return handle;
+            } catch {
+                handle.Dispose();
+                throw;
+            }
+        }
+
+        private static bool MatchesPath(SafeFileHandle handle, string expected) {
+            StringBuilder path = new StringBuilder(32768);
+            uint length = GetFinalPathNameByHandleW(handle, path, (uint)path.Capacity, 0);
+            return length > 0 && length < path.Capacity &&
+                String.Equals(path.ToString(), @"\\?\" + expected, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static string Validate(SafeFileHandle handle, string expected) {
             FileInfo info;
             if (!GetFileInformationByHandle(handle, out info)) return "handle_info_unavailable";
@@ -68,6 +103,16 @@ function Read-AimbWorkspaceText {
             throw 'reparse_not_allowed'
         }
     }
+    if ($null -eq $directory.Parent) { throw 'root_not_private_directory' }
+    $chain = New-Object 'System.Collections.Generic.Stack[string]'
+    for ($ancestor = $directory; $null -ne $ancestor.Parent; $ancestor = $ancestor.Parent) {
+        $chain.Push($ancestor.FullName)
+    }
+    $pins = New-Object 'System.Collections.Generic.List[Microsoft.Win32.SafeHandles.SafeFileHandle]'
+    try {
+        foreach ($entry in $chain) {
+            $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($entry))
+        }
     $path = Join-Path $directory.FullName $Name
     $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
@@ -75,7 +120,7 @@ function Read-AimbWorkspaceText {
     }
     $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     try {
-        $status = [Aimb.NativeReadHandleV1]::Validate($stream.SafeFileHandle, $path)
+        $status = [Aimb.NativeReadHandleV2]::Validate($stream.SafeFileHandle, $path)
         if ($status -cne 'ok') { throw $status }
         $buffer = New-Object byte[] 8193
         $length = 0
@@ -89,6 +134,8 @@ function Read-AimbWorkspaceText {
         try {
             $hash = [BitConverter]::ToString($sha.ComputeHash($buffer,0,$length)).Replace('-','').ToLowerInvariant()
         } finally { $sha.Dispose() }
+        $status = [Aimb.NativeReadHandleV2]::Validate($stream.SafeFileHandle, $path)
+        if ($status -cne 'ok') { throw $status }
         $utf8 = New-Object Text.UTF8Encoding($false,$true)
         $content = $utf8.GetString($buffer,0,$length)
         if ($content.Length -gt 0 -and $content[0] -eq [char]0xfeff) {
@@ -96,5 +143,8 @@ function Read-AimbWorkspaceText {
         }
         [ordered]@{ok=$true; filename=$Name; content=$content; size_bytes=$length; file_sha256=$hash}
     } finally { $stream.Dispose() }
+    } finally {
+        for ($i = $pins.Count - 1; $i -ge 0; $i--) { $pins[$i].Dispose() }
+    }
 }
 Export-ModuleMember -Function Read-AimbWorkspaceText
