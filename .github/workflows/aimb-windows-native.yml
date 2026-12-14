@@ -1,0 +1,46 @@
+name: AIMB Windows native CI
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate published agents on Windows PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw 'Expected Windows PowerShell 5.1' }
+          $asts = @{}
+          foreach ($name in @('command-agent.ps1','heartbeat.ps1')) {
+            $tokens = $null
+            $errors = $null
+            $path = Join-Path $env:GITHUB_WORKSPACE $name
+            $asts[$name] = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+            if ($errors.Count -ne 0) { throw ('Parse failure: ' + $name) }
+            Write-Output ('PASS parse: ' + $name)
+          }
+          $functions = @($asts['command-agent.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-ApprovedSystemInfo'},$true))
+          if ($functions.Count -ne 1) { throw 'Expected exactly one approved information function' }
+          $expected = @'
+          function Get-ApprovedSystemInfo {
+              $os=Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+              return [ordered]@{hostname=[Environment]::MachineName;windows_name=[string]$os.Caption;windows_version=[string]$os.Version;os_build=[string]$os.BuildNumber;connected=$true}
+          }
+          '@
+          $normalize = { param($s) (($s -split '\r?\n' | ForEach-Object { $_.Trim() }) -join "`n").Trim() }
+          if ((& $normalize $functions[0].Extent.Text) -cne (& $normalize $expected)) { throw 'Approved function changed: review the native test before execution' }
+          # Execute only the reviewed local information function, never an agent entry point.
+          . ([scriptblock]::Create($functions[0].Extent.Text))
+          $result = Get-ApprovedSystemInfo
+          $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+          if ($result.Count -ne 5 -or $result.hostname -cne [Environment]::MachineName -or $result.windows_name -cne [string]$os.Caption -or $result.windows_version -cne [string]$os.Version -or $result.os_build -cne [string]$os.BuildNumber -or $result.connected -ne $true) { throw 'Native system info result mismatch' }
+          Write-Output 'PASS native information contract'
+          Write-Output '3/3 PASS: public source parse and local Windows function; no bridge connection or deployment'
