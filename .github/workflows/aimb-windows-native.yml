@@ -87,3 +87,9 @@ jobs:
             foreach ($p in @($file,$backup)) { if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) } }
             [IO.Directory]::Delete($root,$false)
           }
+
+      - name: Validate reusable Workspace read component
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-AimbWorkspaceText.ps1')
