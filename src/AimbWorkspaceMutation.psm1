@@ -1,0 +1,121 @@
+Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot 'AimbWorkspaceText.psm1') -ErrorAction Stop
+
+# LOCAL CANDIDATE ONLY. A trusted local caller must establish a private workspace
+# ACL, root identity, and actual user consent independently. The digest below binds
+# an intent; it is NOT a signature, credential or authorization mechanism.
+# All mutations must use the cooperative lock. External writers are not supported.
+# No remote dispatcher, irreversible deletion, automatic replay or rollback.
+function Get-LocalSha([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Assert-LocalIntent($Root,$Name,$Id,$Action,$Before,$After,$Approved) {
+    if ($Name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,58}\.txt$' -or
+        $Name.Contains('..') -or $Name -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)') { throw 'name_not_allowed' }
+    if ($Id -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { throw 'id_not_allowed' }
+    if ($Before -cnotmatch '^([0-9a-f]{64}|absent)$' -or $After -cnotmatch '^([0-9a-f]{64}|absent)$' -or
+        $Approved -cnotmatch '^[0-9a-f]{64}$') { throw 'intent_not_allowed' }
+    $intent = @('aimb-local-v1',$Root,$Name,$Id,$Action,$Before,$After) -join [char]10
+    if ((Get-LocalSha ([Text.Encoding]::UTF8.GetBytes($intent))) -cne $Approved) { throw 'approval_mismatch' }
+}
+function Assert-LocalSnapshot($Root,$Name,$Expected) {
+    $r = Read-AimbWorkspaceText -Root $Root -Name $Name
+    if ($r.file_sha256 -cne $Expected) { throw 'stale_hash' }
+}
+function Assert-Absent($Path) {
+    # Get-Item -Force sees directories and reparse entries, not just regular files.
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue -ErrorVariable itemError
+    if ($null -ne $item) { throw 'destination_exists' }
+    foreach ($e in @($itemError)) {
+        if ($null -ne $e -and $e.Exception -isnot [System.Management.Automation.ItemNotFoundException]) { throw $e }
+    }
+}
+function Invoke-AimbLocalTextChange {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$OperationId,
+        [Parameter(Mandatory)][ValidateSet('modify','remove','restore-modify','restore-remove')][string]$Action,
+        [Parameter(Mandatory)][string]$ExpectedBefore,
+        [Parameter(Mandatory)][string]$ExpectedAfter,
+        [Parameter(Mandatory)][string]$ApprovedDigest,
+        [AllowEmptyString()][string]$NewText
+    )
+    if ($Root -notmatch '^[A-Za-z]:\\' -or $Root -match '[\r\n]') { throw 'root_not_local' }
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    Assert-LocalIntent $rootPath $Name $OperationId $Action $ExpectedBefore $ExpectedAfter $ApprovedDigest
+    $utf8 = New-Object Text.UTF8Encoding($false,$true)
+    if ($Action -ceq 'modify') {
+        if (-not $PSBoundParameters.ContainsKey('NewText')) { throw 'new_text_required' }
+        $newBytes = $utf8.GetBytes($NewText)
+        if ($newBytes.Length -gt 8192) { throw 'file_too_large' }
+        if ((Get-LocalSha $newBytes) -cne $ExpectedAfter -or $ExpectedBefore -eq 'absent' -or $ExpectedBefore -ceq $ExpectedAfter) { throw 'content_mismatch' }
+    } elseif ($PSBoundParameters.ContainsKey('NewText')) { throw 'unexpected_content' }
+    if (($Action -ceq 'remove' -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -ne 'absent')) -or
+        ($Action -ceq 'restore-remove' -and ($ExpectedBefore -ne 'absent' -or $ExpectedAfter -eq 'absent')) -or
+        ($Action -ceq 'restore-modify' -and ($ExpectedBefore -eq 'absent' -or $ExpectedAfter -eq 'absent' -or $ExpectedBefore -ceq $ExpectedAfter))) { throw 'intent_not_allowed' }
+    $directory = Get-Item -LiteralPath $rootPath -Force -ErrorAction Stop
+    if (-not $directory.PSIsContainer -or $null -eq $directory.Parent) { throw 'root_not_private_directory' }
+    $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($rootPath))
+    if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'root_not_local' }
+    $chain = New-Object 'System.Collections.Generic.Stack[string]'
+    for ($ancestor = $directory; $null -ne $ancestor.Parent; $ancestor = $ancestor.Parent) {
+        if (($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse_not_allowed' }
+        $chain.Push($ancestor.FullName)
+    }
+    $pins = New-Object 'System.Collections.Generic.List[Microsoft.Win32.SafeHandles.SafeFileHandle]'
+    $lock = $null
+    try {
+        foreach ($entry in $chain) { $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($entry)) }
+        $lockPath = Join-Path $directory.FullName '.aimb-local-mutation.lock'
+        $lock = New-Object IO.FileStream($lockPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+        $target = Join-Path $directory.FullName $Name
+        $txn = Join-Path $directory.FullName ('aimb-txn-' + $OperationId)
+        $backup = Join-Path $txn 'original.txt'
+        if ($Action -ceq 'modify' -or $Action -ceq 'remove') {
+            Assert-Absent $txn
+            Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
+            [void][IO.Directory]::CreateDirectory($txn)
+            $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($txn))
+            if ($Action -ceq 'modify') {
+                $stage = Join-Path $txn 'stage.txt'
+                $s = [IO.File]::Open($stage,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                try { $s.Write($newBytes,0,$newBytes.Length); $s.Flush($true) } finally { $s.Dispose() }
+                Assert-LocalSnapshot $txn 'stage.txt' $ExpectedAfter
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
+                [IO.File]::Replace($stage,$target,$backup,$false)
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedAfter
+            } else {
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
+                [IO.File]::Move($target,$backup)
+                Assert-Absent $target
+            }
+            Assert-LocalSnapshot $txn 'original.txt' $ExpectedBefore
+        } else {
+            # Recovery is a distinct, explicitly approved operation. Never overwrite
+            # a newly recreated name or automatically replay a failed transaction.
+            $pins.Add([Aimb.NativeReadHandleV2]::PinDirectory($txn))
+            Assert-LocalSnapshot $txn 'original.txt' $ExpectedAfter
+            if ($Action -ceq 'restore-modify') {
+                $displaced = Join-Path $txn 'displaced.txt'
+                Assert-Absent $displaced
+                Assert-LocalSnapshot $directory.FullName $Name $ExpectedBefore
+                [IO.File]::Replace($backup,$target,$displaced,$false)
+                Assert-LocalSnapshot $txn 'displaced.txt' $ExpectedBefore
+            } else {
+                Assert-Absent $target
+                [IO.File]::Move($backup,$target)
+            }
+            Assert-LocalSnapshot $directory.FullName $Name $ExpectedAfter
+        }
+        [ordered]@{ok=$true; action=$Action; filename=$Name; operation_id=$OperationId; before_sha256=$ExpectedBefore; after_sha256=$ExpectedAfter}
+    } finally {
+        # On any ambiguous error leave transaction artifacts for inspection.
+        if ($null -ne $lock) { $lock.Dispose() }
+        for ($i=$pins.Count-1; $i -ge 0; $i--) { $pins[$i].Dispose() }
+    }
+}
+Export-ModuleMember -Function Invoke-AimbLocalTextChange
