@@ -44,3 +44,46 @@ jobs:
           if ($result.Count -ne 5 -or $result.hostname -cne [Environment]::MachineName -or $result.windows_name -cne [string]$os.Caption -or $result.windows_version -cne [string]$os.Version -or $result.os_build -cne [string]$os.BuildNumber -or $result.connected -ne $true) { throw 'Native system info result mismatch' }
           Write-Output 'PASS native information contract'
           Write-Output '3/3 PASS: public source parse and local Windows function; no bridge connection or deployment'
+
+      - name: Real Windows file lifecycle
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('aimb-native-' + [guid]::NewGuid().ToString('N'))
+          [void][IO.Directory]::CreateDirectory($root)
+          $file = Join-Path $root 'AIMB_VM_NOTE.txt'
+          $backup = Join-Path $root 'AIMB_VM_NOTE.bak'
+          $utf8 = New-Object Text.UTF8Encoding($false,$true)
+          $initial = 'AIMB Windows VM - version 1'
+          $updated = 'AIMB Windows VM - version 2'
+          $sha = [Security.Cryptography.SHA256]::Create()
+          try {
+            $expected1 = [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($initial))).Replace('-','').ToLowerInvariant()
+            $expected2 = [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($updated))).Replace('-','').ToLowerInvariant()
+            $stream = [IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try {
+              $bytes = $utf8.GetBytes($initial)
+              $stream.Write($bytes,0,$bytes.Length)
+            } finally { $stream.Dispose() }
+            if (-not [IO.File]::Exists($file)) { throw 'Creation failed' }
+            Write-Output 'PASS 1: created AIMB_VM_NOTE.txt'
+            if ([IO.File]::ReadAllText($file,$utf8) -cne $initial -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected1) { throw 'Read/hash mismatch' }
+            Write-Output ('PASS 2: read version 1 SHA256=' + $expected1)
+            [IO.File]::Copy($file,$backup,$false)
+            if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected1) { throw 'Backup mismatch' }
+            Write-Output 'PASS 3: exact backup'
+            [IO.File]::WriteAllText($file,$updated,$utf8)
+            if ([IO.File]::ReadAllText($file,$utf8) -cne $updated -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected2 -or $expected1 -ceq $expected2) { throw 'Update mismatch' }
+            Write-Output ('PASS 4: modified version 2 SHA256=' + $expected2)
+            [IO.File]::Delete($file)
+            if ([IO.File]::Exists($file)) { throw 'Deletion failed' }
+            Write-Output 'PASS 5: deleted, absence verified'
+            [IO.File]::Copy($backup,$file,$false)
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected1 -or [IO.File]::ReadAllText($file,$utf8) -cne $initial) { throw 'Restore mismatch' }
+            Write-Output 'PASS 6: restored original bytes'
+            Write-Output '6/6 PASS: actual local file lifecycle on Windows runner; no AIMB transport'
+          } finally {
+            $sha.Dispose()
+            foreach ($p in @($file,$backup)) { if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) } }
+            [IO.Directory]::Delete($root,$false)
+          }
