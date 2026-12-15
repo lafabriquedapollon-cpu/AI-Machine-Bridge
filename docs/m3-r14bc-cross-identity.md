@@ -1,0 +1,2 @@
+# M3-R14-B3/B4
+Hosted ephemeral Windows only. Generated local standard account and synthetic 39-entry inventory; temporary key held in a restricted fixture directory, not output or uploaded. Actual distinct SID, exact byte hashes and native protected DACL access SDDL + file attributes, independent readback. Only the fixture account, its profile and its temporary root are cleaned up. Does not test owner/group/SACL fidelity, physical credential recovery, key custody or a general backup tool. No production data, task registration, remote access, or installation.
