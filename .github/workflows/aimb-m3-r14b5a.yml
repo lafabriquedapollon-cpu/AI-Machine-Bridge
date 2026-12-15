@@ -1,0 +1,26 @@
+name: AIMB M3-R14-B5A authenticated inventory VM
+on:
+  pull_request:
+    paths:
+      - 'src/AimbAuthenticatedInventoryFixture.mjs'
+      - 'src/AimbPortableRecovery.mjs'
+      - 'tests/m3-r14b5a/**'
+      - '.github/workflows/aimb-m3-r14b5a.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  authenticated-inventory:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify authenticated content and metadata contract
+        shell: powershell
+        run: |
+          node --check src/AimbAuthenticatedInventoryFixture.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'parse_failed' }
+          node tests/m3-r14b5a/Test-AuthenticatedInventory.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'metadata_contract_failed' }

@@ -1,0 +1,2 @@
+# R14-B5-A
+The byte-only v2 fixture envelope authenticates content, opaque inventory slots, SHA-256, sizes, native attribute values and opaque DACL SDDL together. An independently supplied manifest must match all authenticated fields before any output is returned. No filesystem collector, path mapping, ACL application, owner/group/SACL support, network, key custody or production access. Real 33+6 inventory and exact private local mapping are still required; stop if missing. The previous B3/B4 native test remains the evidence for actual ACL behavior, not this test.

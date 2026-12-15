@@ -1,0 +1,22 @@
+name: AIMB VM signed loopback
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r5/**'
+      - '.github/workflows/aimb-m3-r5-loopback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  loopback:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Native signed loopback fixture
+        shell: powershell
+        run: |
+          node tests/m3-r5/signed-loopback.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'signed_loopback_failed' }

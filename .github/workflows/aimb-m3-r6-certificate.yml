@@ -1,0 +1,23 @@
+name: AIMB R2.1 certificate VM qualification
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r6/**'
+      - 'tests/m3-r5/signed-loopback.mjs'
+      - '.github/workflows/aimb-m3-r6-certificate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certificate-workspace:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise certificate-backed candidate variant
+        shell: powershell
+        run: |
+          node tests/m3-r5/signed-loopback.mjs --certificate-candidate
+          if ($LASTEXITCODE -ne 0) { throw 'certificate_candidate_failed' }

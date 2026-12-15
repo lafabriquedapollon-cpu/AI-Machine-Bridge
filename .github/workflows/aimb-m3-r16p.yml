@@ -1,0 +1,21 @@
+name: AIMB R16-P bounded rollback primitive VM
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r16p/**'
+      - '.github/workflows/aimb-m3-r16p.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  content-only:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Standard-user content-only rollback on synthetic file
+        shell: powershell
+        run: |
+          & ./tests/m3-r16p/Test-ContentOnly.ps1

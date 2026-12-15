@@ -1,0 +1,23 @@
+name: AIMB M3-R14-B3 B4 cross-identity recovery VM
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r14bc/**'
+      - 'src/AimbPortableRecovery.mjs'
+      - 'src/AimbStructuredRecoveryFixture.mjs'
+      - '.github/workflows/aimb-m3-r14bc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cross-identity:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify recovery under separate local standard account
+        shell: powershell
+        run: |
+          & ./tests/m3-r14bc/Test-CrossIdentity.ps1

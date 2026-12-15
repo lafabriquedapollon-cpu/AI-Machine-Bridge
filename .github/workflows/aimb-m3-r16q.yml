@@ -1,0 +1,21 @@
+name: AIMB R16-Q five-file rollback VM
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r16q/**'
+      - '.github/workflows/aimb-m3-r16q.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  five-file-rollback:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Qualify fixed five-file synthetic rollback
+        shell: powershell
+        run: |
+          & ./tests/m3-r16q/Test-FiveFixture.ps1

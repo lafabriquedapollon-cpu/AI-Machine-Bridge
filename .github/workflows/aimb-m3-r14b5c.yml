@@ -1,0 +1,26 @@
+name: AIMB M3-R14-B5C mapping delta VM
+on:
+  pull_request:
+    paths:
+      - 'src/AimbRecoveryMappingCandidate.mjs'
+      - 'src/AimbPortableRecovery.mjs'
+      - 'tests/m3-r14b5c/**'
+      - '.github/workflows/aimb-m3-r14b5c.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mapping-delta:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify typed inventory mapping delta
+        shell: powershell
+        run: |
+          node --check src/AimbRecoveryMappingCandidate.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'parse_failed' }
+          node tests/m3-r14b5c/Test-MappingDelta.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'mapping_delta_failed' }

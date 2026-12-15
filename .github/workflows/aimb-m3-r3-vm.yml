@@ -1,0 +1,32 @@
+name: AIMB M3-R3 VM diagnostics
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r3/**'
+      - '.github/workflows/aimb-m3-r3-vm.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  task-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce scheduler IgnoreNew with temporary VM fixture
+        shell: powershell
+        run: |
+          & (Join-Path $env:GITHUB_WORKSPACE 'tests/m3-r3/Test-IgnoreNew.ps1')
+  dpapi-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify synthetic same-user DPAPI recovery
+        shell: powershell
+        run: |
+          & (Join-Path $env:GITHUB_WORKSPACE 'tests/m3-r3/Test-DpapiRecovery.ps1')
