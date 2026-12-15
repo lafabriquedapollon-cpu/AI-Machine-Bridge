@@ -8,11 +8,13 @@ import {fileURLToPath} from 'node:url';
 if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.platform!=='win32')throw Error('hosted_windows_only');
 const exact=process.argv.includes('--exact-candidate');
 const lifecycle=process.argv.includes('--vm-lifecycle');
-const certificate=lifecycle||process.argv.includes('--certificate-candidate');
+const full=process.argv.includes('--r12-startup');
+const certificate=full||lifecycle||process.argv.includes('--certificate-candidate');
+if(full&&lifecycle)throw Error('fixture_mode_conflict');
 if(exact&&certificate)throw Error('fixture_mode_conflict');
 if(exact&&process.env.AIMB_PRIVATE_REPO!=='true')throw Error('private_repo_required');
 const tmp=await mkdtemp(join(process.env.RUNNER_TEMP,'aimb-r5-http-'));
-const workspace=join(tmp,'fixture');
+const workspace=join(tmp,full?'AI_Machine_Bridge_Workspace':'fixture');
 const keyPath=join(tmp,'fixture-key.xml');
 const {privateKey,publicKey:generatedPublicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 let publicKey=generatedPublicKey;
@@ -72,7 +74,11 @@ const server=http.createServer(async(req,res)=>{
 try{
  await mkdir(workspace);
  await writeFile(join(workspace,'note.txt'),original,'utf8');
- if(certificate){
+ if(full){
+  await mkdir(agentRoot);
+  manage('Create');
+  publicKey=new X509Certificate(await readFile(join(agentRoot,'public.cer'))).publicKey;
+ }else if(certificate){
   await mkdir(agentRoot);
   const pins={
    'AimbWorkspaceRead.psm1':'320913a687a29a132c8a88b6395e7546dc2fd02ae38f59b4bc6cd9dbc8cdb44d',
@@ -93,12 +99,22 @@ try{
   console.log('VM_AGENT_STAGE: 3/3 exact module pins, reviewed block pin, ephemeral CurrentUser certificate');
  }else await writeFile(keyPath,xml,'utf8');
  await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
- const script=lifecycle?fileURLToPath(new URL('../m3-r7/Test-InstalledLifecycle.ps1',import.meta.url)):certificate?join(agentRoot,'WorkspaceVmAgent.ps1'):fileURLToPath(new URL(exact?'../m3-r6/Test-ExactCandidate.ps1':'./Test-SignedLoopback.ps1',import.meta.url));
- const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script],{stdio:'inherit',env:{...process.env,AIMB_FIXTURE_PORT:String(server.address().port),AIMB_FIXTURE_ROOT:workspace,AIMB_FIXTURE_KEY:keyPath,AIMB_FIXTURE_AGENT:agentRoot}});
+ if(full){
+  const stage=fileURLToPath(new URL('../m3-r13/Stage-IsolatedCandidate.ps1',import.meta.url));
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',stage,'-FixtureRoot',agentRoot,'-Port',String(server.address().port)],{stdio:'inherit'});
+ }
+ const script=full?join(agentRoot,'workspace-agent.ps1'):lifecycle?fileURLToPath(new URL('../m3-r7/Test-InstalledLifecycle.ps1',import.meta.url)):certificate?join(agentRoot,'WorkspaceVmAgent.ps1'):fileURLToPath(new URL(exact?'../m3-r6/Test-ExactCandidate.ps1':'./Test-SignedLoopback.ps1',import.meta.url));
+ const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script],{stdio:'inherit',env:{...process.env,AIMB_FIXTURE_PORT:String(server.address().port),AIMB_FIXTURE_ROOT:workspace,AIMB_FIXTURE_KEY:keyPath,AIMB_FIXTURE_AGENT:agentRoot,...(full?{USERPROFILE:tmp,HOME:tmp}:{})}});
  const timer=setTimeout(()=>child.kill(),lifecycle?150000:60000);
  try{await new Promise((yes,no)=>{child.once('error',no);child.once('exit',(code)=>code===0?yes():no(Error('client_failed_'+code)));});}
  finally{clearTimeout(timer);}
  if(completed!==3||validPoll!==3||tamper!==((exact||certificate)?0:1)||replay!==((exact||certificate)?0:3)||shape!==((exact||certificate)?0:1)||leased)throw Error('peer_counts_mismatch');
+ if(full){
+  const log=await readFile(join(agentRoot,'workspace-agent.log'),'utf8');
+  if((log.match(/channel=workspace phase=result event=ack_received /g)||[]).length!==3||/event=(error|blocked|ack_missing) |channel=projects /.test(log))throw Error('full_startup_trace');
+  if(await readFile(join(workspace,'created.txt'),'utf8')!==created)throw Error('full_startup_file');
+  console.log('R12_STARTUP: 3/3 ACK; exact dependency loaded; isolated profile; projects disabled');
+ }
  console.log(certificate?'CERTIFICATE_VM_PEER: 3/3 results from certificate-backed candidate variant':exact?'EXACT_CANDIDATE_PEER: 3/3 results, real local HTTP and crypto':'PEER: 3/3 results; 3/3 replay refusals; 1 tamper refusal; 1 shape refusal; real local HTTP and crypto');
 }finally{
  server.closeAllConnections();

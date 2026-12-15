@@ -1,0 +1,44 @@
+name: AIMB R12 full startup isolated VM
+on:
+  push:
+    branches: [ci/windows-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-startup:
+    if: github.repository == 'lafabriquedapollon-cpu/AI-Machine-Bridge' && github.ref == 'refs/heads/ci/windows-native'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify runner harness and consume owner-provisioned package
+        shell: powershell
+        env:
+          AIMB_R12_VM_PAYLOAD: ${{ secrets.AIMB_R12_VM_PAYLOAD }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'hosted_windows_only' }
+          $tokens=$null;$errors=$null
+          $null=[Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE 'tests/m3-r13/Stage-IsolatedCandidate.ps1'),[ref]$tokens,[ref]$errors)
+          if($errors.Count -ne 0){throw 'harness_parse'}
+          node --check tests/m3-r5/signed-loopback.mjs
+          if($LASTEXITCODE -ne 0){throw 'peer_parse'}
+          Write-Output 'R13_HARNESS_PARSE=PASS'
+          if ([string]::IsNullOrWhiteSpace($env:AIMB_R12_VM_PAYLOAD)) { throw 'HOLD_R12_PAYLOAD_NOT_PROVISIONED' }
+          $archive=Join-Path $env:RUNNER_TEMP ('aimb-r12-'+[guid]::NewGuid().ToString('N')+'.zip')
+          try {
+            try {
+              [IO.File]::WriteAllBytes($archive,[Convert]::FromBase64String($env:AIMB_R12_VM_PAYLOAD))
+            } catch { throw 'invalid_package_encoding' }
+            Remove-Item Env:AIMB_R12_VM_PAYLOAD
+            $env:AIMB_R12_VM_ARCHIVE=$archive
+            node tests/m3-r5/signed-loopback.mjs --r12-startup
+            if($LASTEXITCODE -ne 0){throw 'r12_startup_failed'}
+          } finally {
+            Remove-Item Env:AIMB_R12_VM_PAYLOAD -ErrorAction SilentlyContinue
+            Remove-Item Env:AIMB_R12_VM_ARCHIVE -ErrorAction SilentlyContinue
+            if(Test-Path -LiteralPath $archive){Remove-Item -LiteralPath $archive -Force}
+          }
