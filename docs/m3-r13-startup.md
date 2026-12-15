@@ -7,7 +7,8 @@ No package bytes are committed, logged or uploaded as an artifact.
 This is a separate confidential transfer path requiring explicit owner
 provisioning; the original private gate remains unchanged.
 
-Push-only trusted branch, read-only checkout and no pull_request_target.
+Trusted branch push or same-repository PR #1 from ci/windows-native only,
+read-only checkout and no pull_request_target. Forks are excluded.
 Absent secret is HOLD, not a successful qualification. The workflow parses
 its harness before checking the secret. Once present, decode into a unique
 runner temp file, remove the environment value before child processes,

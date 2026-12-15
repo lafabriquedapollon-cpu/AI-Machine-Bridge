@@ -2,12 +2,19 @@ name: AIMB R12 full startup isolated VM
 on:
   push:
     branches: [ci/windows-native]
+  pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   full-startup:
-    if: github.repository == 'lafabriquedapollon-cpu/AI-Machine-Bridge' && github.ref == 'refs/heads/ci/windows-native'
+    if: >-
+      github.repository == 'lafabriquedapollon-cpu/AI-Machine-Bridge' &&
+      (github.ref == 'refs/heads/ci/windows-native' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.number == 1 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'ci/windows-native'))
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
