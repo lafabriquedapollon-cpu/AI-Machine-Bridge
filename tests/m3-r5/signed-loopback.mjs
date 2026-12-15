@@ -6,6 +6,8 @@ import {join, resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.platform!=='win32')throw Error('hosted_windows_only');
+const exact=process.argv.includes('--exact-candidate');
+if(exact&&process.env.AIMB_PRIVATE_REPO!=='true')throw Error('private_repo_required');
 const tmp=await mkdtemp(join(process.env.RUNNER_TEMP,'aimb-r5-http-'));
 const workspace=join(tmp,'fixture');
 const keyPath=join(tmp,'fixture-key.xml');
@@ -65,13 +67,13 @@ try{
  await writeFile(join(workspace,'note.txt'),original,'utf8');
  await writeFile(keyPath,xml,'utf8');
  await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
- const script=fileURLToPath(new URL('./Test-SignedLoopback.ps1',import.meta.url));
+ const script=fileURLToPath(new URL(exact?'../m3-r6/Test-ExactCandidate.ps1':'./Test-SignedLoopback.ps1',import.meta.url));
  const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script],{stdio:'inherit',env:{...process.env,AIMB_FIXTURE_PORT:String(server.address().port),AIMB_FIXTURE_ROOT:workspace,AIMB_FIXTURE_KEY:keyPath}});
  const timer=setTimeout(()=>child.kill(),60000);
  try{await new Promise((yes,no)=>{child.once('error',no);child.once('exit',(code)=>code===0?yes():no(Error('client_failed_'+code)));});}
  finally{clearTimeout(timer);}
- if(completed!==3||validPoll!==3||tamper!==1||replay!==3||shape!==1||leased)throw Error('peer_counts_mismatch');
- console.log('PEER: 3/3 results; 3/3 replay refusals; 1 tamper refusal; 1 shape refusal; real local HTTP and crypto');
+ if(completed!==3||validPoll!==3||tamper!==(exact?0:1)||replay!==(exact?0:3)||shape!==(exact?0:1)||leased)throw Error('peer_counts_mismatch');
+ console.log(exact?'EXACT_CANDIDATE_PEER: 3/3 results, real local HTTP and crypto':'PEER: 3/3 results; 3/3 replay refusals; 1 tamper refusal; 1 shape refusal; real local HTTP and crypto');
 }finally{
  server.closeAllConnections();
  await new Promise(yes=>server.close(()=>yes()));

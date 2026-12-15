@@ -1,0 +1,26 @@
+name: AIMB private candidate VM gate
+on:
+  pull_request:
+    paths:
+      - 'private-ci/**'
+      - 'tests/m3-r6/**'
+      - '.github/workflows/aimb-m3-r6-private.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-candidate:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and exercise exact candidate over isolated loopback
+        shell: powershell
+        env:
+          AIMB_PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: |
+          node tests/m3-r5/signed-loopback.mjs --exact-candidate
+          if ($LASTEXITCODE -ne 0) { throw 'private_candidate_fixture_failed' }
