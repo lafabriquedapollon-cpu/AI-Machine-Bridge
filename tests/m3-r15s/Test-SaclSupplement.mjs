@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {createHash,randomBytes} from 'node:crypto';
+import {slots,mappingDigest} from '../../src/AimbRecoveryMappingCandidate.mjs';
+import {journalSlots,packThreeJournalDelta} from '../../src/AimbThreeJournalDelta.mjs';
+import {supplementDigest,packSaclSupplement,unpackSaclSupplement} from '../../src/AimbSaclSupplement.mjs';
+if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('hosted_windows_only');
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const reference=Buffer.from('synthetic reference'),refPin=sha(reference),key=randomBytes(32);
+const locationBytes=Buffer.from('synthetic location mapping'),locationPin=sha(locationBytes);
+const entries=slots.map((id,i)=>({id,bytes:i>=34?Buffer.from('<?xml version="1.0"?><Fixture/>'):Buffer.from('fixture '+id)}));
+const md={owner:'S-1-5-18',group:'S-1-5-32-545',access:'D:P(A;;FA;;;SY)',attributes:32};
+const baseline={referenceSha256:refPin,entries:entries.map((e,i)=>({id:e.id,kind:i<33?'agent-file':i===33?'external-dependency':'task-xml',name:journalSlots.find(j=>j.id===e.id)?.name??('fixture-'+e.id+'.bin'),size:e.bytes.length,sha256:sha(e.bytes),...md,sacl:null}))};
+const baselinePin=mappingDigest(baseline),capture=structuredClone(baseline),capturePin=mappingDigest(capture);
+const c={reference,refPin,baseline,baselinePin,capture,capturePin,locationBytes,locationPin};
+const obs=journalSlots.map(j=>{const bytes=entries.find(e=>e.id===j.id).bytes;return {id:j.id,before:Buffer.from(bytes),after:Buffer.from(bytes)};});
+const sacl='S:P(AU;SA;FR;;;SY)';
+const s={version:1,referencePin:refPin,baselinePin,capturePin,locationPin,entries:capture.entries.map(e=>({id:e.id,kind:e.kind,name:e.name,representation:e.kind==='task-xml'?'scheduler-backing-file-metadata':'file-metadata',...md,sacl})),root:{id:'agent-root',...md,attributes:16,sacl}};
+const pin=supplementDigest(s,c);
+const archive=packThreeJournalDelta(entries,c,obs,key);
+const pack=(a=s,b=s,p=pin)=>packSaclSupplement(archive,c,a,b,p,key);
+let n=0;const pass=s=>{n++;console.log('PASS: '+s);};
+try{
+ const env=pack(),r=unpackSaclSupplement(archive,env,c,pin,key);
+ assert.equal(r.observationsCovered,41);assert.equal(r.entries.length,40);assert.equal(r.supplement.root.sacl,sacl);assert(r.supplement.entries.every(e=>e.sacl===sacl));pass('40 typed observations plus root, authenticated roundtrip');
+ assert(r.entries.every(e=>e.sacl===null));assert.equal(mappingDigest(baseline),baselinePin);pass('historical null remains unchanged');
+ const missing=structuredClone(s);missing.entries.pop();assert.throws(()=>supplementDigest(missing,c),/supplement_binding_mismatch/);pass('missing slot refused');
+ const dup=structuredClone(s);dup.entries[1]=dup.entries[0];assert.throws(()=>supplementDigest(dup,c),/supplement_identity_mismatch/);pass('duplicate or substituted identity refused');
+ const unknown=structuredClone(s);unknown.entries[0].sacl=null;assert.throws(()=>supplementDigest(unknown,c),/metadata_incomplete/);pass('unknown SACL refused in supplement');
+ const root=structuredClone(s);root.root.sacl=null;assert.throws(()=>supplementDigest(root,c),/metadata_incomplete/);pass('unknown root SACL refused');
+ const changed=structuredClone(s);changed.entries[0].owner='S-1-5-19';assert.throws(()=>supplementDigest(changed,c),/known_metadata_changed/);pass('known owner metadata cannot be changed');
+ const swapped=structuredClone(s);swapped.entries[34].representation='file-metadata';assert.throws(()=>supplementDigest(swapped,c),/supplement_identity_mismatch/);pass('Scheduler backing-file metadata distinguished from export bytes');
+ const drift=structuredClone(s);drift.entries[0].sacl='S:';assert.throws(()=>pack(s,drift),/metadata_observation_changed/);pass('differing metadata observations refused');
+ assert.throws(()=>pack(s,s,'0'.repeat(64)),/supplement_pin_mismatch/);pass('independent supplement pin enforced');
+ const different=packThreeJournalDelta(entries,c,obs,key);assert.throws(()=>unpackSaclSupplement(different,env,c,pin,key),/archive_binding_mismatch/);pass('different authenticated archive refused');
+ const corrupt=Buffer.from(env);corrupt[corrupt.length-1]^=1;assert.throws(()=>unpackSaclSupplement(archive,corrupt,c,pin,key),/recovery_authentication_failed/);pass('tampered supplement refused');
+ assert.equal(r.nativeMetadataVerified,false);assert.equal(r.physicalAdmission,false);pass('no native verification or physical admission inferred');
+ assert.equal(n,13);console.log('R15_S_SACL_SUPPLEMENT: 13/13 PASS; synthetic only');
+}finally{key.fill(0);}
