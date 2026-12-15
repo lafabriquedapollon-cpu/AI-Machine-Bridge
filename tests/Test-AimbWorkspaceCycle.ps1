@@ -42,20 +42,20 @@ try {
     $r=Cycle @{command=@{id=$id;action='list_workspace_files';device_id='different-device'}}
     Assert-True ($r.state -ceq 'blocked' -and $null -eq $r.reply) 'remote device override blocked'
     $r=Cycle @{command=@{id=$id;action='list_workspace_files';filename=$null;content_text=$null;content_sha256=$null}}
-    Assert-True ($r.state -ceq 'result_ready' -and $r.reply.result.ok -and $r.reply.result.files.Count -eq 0) 'list accepts null unused fields'
+    Assert-True ($r.state -ceq 'result_ready' -and $r.reply.result.ok -and $r.reply.result.files.Count -eq 0 -and (@($r.reply.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'files,ok,truncated') 'list accepts null unused fields and exact wire shape'
     Assert-True ($r.reply.device_id -ceq $device -and $r.reply.job_id -ceq $id -and $r.reply.action -ceq 'list_workspace_files' -and $r.reply.purpose -ceq 'result' -and $r.reply.agent_version -ceq '0.5.0') 'exact reply correlation'
     $text='cycle '+[char]0x00e9
     $h=Hash ('note.txt'+[char]10+$text)
     $create=@{command=@{id=$id;action='create_workspace_text';filename='note.txt';content_text=$text;content_sha256=$h}}
     $r=Cycle $create
-    Assert-True ($r.state -ceq 'result_ready' -and $r.reply.result.ok -and $r.reply.result.created -and $r.reply.result.sha256 -ceq $h -and [IO.File]::ReadAllText($target,$utf8) -ceq $text) 'create via JSON cycle'
+    Assert-True ($r.state -ceq 'result_ready' -and $r.reply.result.ok -and $r.reply.result.created -and $r.reply.result.sha256 -ceq $h -and (@($r.reply.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'created,filename,ok,sha256,size_bytes' -and [IO.File]::ReadAllText($target,$utf8) -ceq $text) 'create via JSON cycle'
     $r=Cycle $create
     Assert-True ($r.state -ceq 'result_ready' -and -not $r.reply.result.ok -and $r.reply.result.error -ceq 'already_exists') 'duplicate create returns business refusal'
     $readId='cd123456-1234-1234-1234-123456789abc'
     $r=Cycle @{command=@{id=$readId;action='read_workspace_text';filename='note.txt'}}
-    Assert-True ($r.reply.job_id -ceq $readId -and $r.reply.result.ok -and $r.reply.result.content -ceq $text -and $r.reply.result.file_sha256 -ceq (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()) 'read via JSON cycle and raw hash'
+    Assert-True ($r.reply.job_id -ceq $readId -and $r.reply.result.ok -and $r.reply.result.content -ceq $text -and $r.reply.result.filename -ceq 'note.txt' -and $r.reply.result.size_bytes -eq $utf8.GetByteCount($text) -and (@($r.reply.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'content,filename,ok,size_bytes') 'read via JSON cycle uses exact legacy wire fields'
     $r=Cycle @{command=@{id=$readId;action='read_workspace_text';filename='missing.txt'}}
-    Assert-True ($r.state -ceq 'result_ready' -and -not $r.reply.result.ok -and $r.reply.result.error -ceq 'not_found') 'business failure retains result envelope'
+    Assert-True ($r.state -ceq 'result_ready' -and -not $r.reply.result.ok -and $r.reply.result.error -ceq 'not_found' -and (@($r.reply.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'error,ok') 'business failure retains exact result envelope'
     Assert-True ((Get-AimbWorkspaceAckState ([pscustomobject]@{received=$true})) -ceq 'ack_received') 'boolean acknowledgement accepted'
     Assert-True ((Get-AimbWorkspaceAckState ([pscustomobject]@{received=$false})) -ceq 'ack_missing') 'false acknowledgement missing'
     Assert-True ((Get-AimbWorkspaceAckState ([pscustomobject]@{received='true'})) -ceq 'ack_missing') 'string acknowledgement refused'

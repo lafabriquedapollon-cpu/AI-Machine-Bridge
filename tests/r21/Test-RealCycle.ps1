@@ -54,7 +54,7 @@ try{
     Check (($calls -join ',') -ceq 'poll,result' -and $sent.result.ok -eq $true -and [IO.File]::Exists($target) -and [IO.File]::ReadAllText($target) -ceq $content) 'exact block creates synthetic file through real cycle'
     Check ($sent.job_id -ceq $id -and $sent.device_id -ceq $config.device_id -and $sent.action -ceq 'create_workspace_text' -and $sent.purpose -ceq 'result' -and $traces.Count -eq 2 -and $traces[1].event -ceq 'ack_received') 'real result identity and ACK'
     Run-Case @{id=$id;action='read_workspace_text';filename='note.txt'}
-    Check ($sent.result.ok -eq $true -and $sent.result.content -ceq $content -and $sent.result.file_sha256 -ceq (Hash $content)) 'exact block reads bytes and hash through real cycle'
+    Check ($sent.result.ok -eq $true -and $sent.result.content -ceq $content -and $sent.result.filename -ceq 'note.txt' -and $sent.result.size_bytes -eq $utf8.GetByteCount($content) -and (@($sent.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'content,filename,ok,size_bytes') 'exact block reads bytes using legacy wire shape'
     Run-Case @{id=$id;action='list_workspace_files'}
     Check ($sent.result.ok -eq $true -and @($sent.result.files).Count -eq 1 -and $sent.result.files[0].name -ceq 'note.txt') 'exact block lists synthetic directory'
     Run-Case $create

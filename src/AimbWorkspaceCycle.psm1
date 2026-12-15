@@ -52,6 +52,12 @@ function Invoke-AimbWorkspaceCycle {
         return (New-CycleState 'blocked')
     }
     $result=Invoke-AimbWorkspaceLocal -TrustedRoot $TrustedRoot -Job ([pscustomobject]$operation)
+    # Local read snapshots include a raw-byte hash. The existing v0.5.0 wire
+    # validator accepts exactly four fields on a successful read. Keep the
+    # richer local result unchanged and project only the legacy wire fields.
+    if ($action -ceq 'read_workspace_text' -and $result.ok -eq $true) {
+        $result=[ordered]@{ok=$result.ok;filename=$result.filename;content=$result.content;size_bytes=$result.size_bytes}
+    }
     $reply=[ordered]@{device_id=$TrustedDeviceId;purpose='result';agent_version='0.5.0';job_id=$id;action=$action;result=$result}
     New-CycleState 'result_ready' $reply
 }
