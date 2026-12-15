@@ -26,15 +26,23 @@ function Set-SourcePolicy([string]$p,[bool]$directory){
  $a.SetAuditRuleProtection($true,$false)
  foreach($r in @($a.Audit)){[void]$a.RemoveAuditRuleAll($r)}
  $a.AddAuditRule([Security.AccessControl.FileSystemAuditRule]::new($runnerSid,[Security.AccessControl.FileSystemRights]::ReadData,[Security.AccessControl.AuditFlags]::Success))
- Set-Acl -LiteralPath $p -AclObject $a
- $m=Get-Meta $p
- if(-not $m.sacl.Contains($runnerSid.Value)){throw 'fixture_audit_rule_not_observed'}
+ # Persist the modified security descriptor through the native .NET file/directory API.
+ if($directory){[IO.Directory]::SetAccessControl($p,$a)}else{[IO.File]::SetAccessControl($p,$a)}
+ $readback=Get-Acl -LiteralPath $p -Audit
+ $rules=@($readback.GetAuditRules($true,$false,[Security.Principal.SecurityIdentifier]))
+ $matched=@($rules | Where-Object {
+  $_.IdentityReference.Value -eq $runnerSid.Value -and
+  ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadData) -eq [Security.AccessControl.FileSystemRights]::ReadData -and
+  ($_.AuditFlags -band [Security.AccessControl.AuditFlags]::Success) -eq [Security.AccessControl.AuditFlags]::Success
+ })
+ if($matched.Count -ne 1 -or -not $readback.AreAuditRulesProtected){throw 'fixture_audit_rule_not_observed'}
+ $null=Get-Meta $p
 }
 function Restore-Meta([string]$p,$m){
  $a=Get-Acl -LiteralPath $p -Audit
  $s='O:'+$m.owner+'G:'+$m.group+$m.access+$m.sacl
  $a.SetSecurityDescriptorSddlForm($s,$sections)
- Set-Acl -LiteralPath $p -AclObject $a
+ if([IO.Directory]::Exists($p)){[IO.Directory]::SetAccessControl($p,$a)}else{[IO.File]::SetAccessControl($p,$a)}
  [IO.File]::SetAttributes($p,[IO.FileAttributes][int]$m.attributes)
  $actual=Get-Meta $p
  foreach($k in @('access','owner','group','sacl','attributes')){if([string]$actual[$k] -cne [string]$m.$k){throw ('native_metadata_mismatch_'+$k)}}
