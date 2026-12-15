@@ -77,7 +77,7 @@ try{
   const pins={
    'AimbWorkspaceRead.psm1':'320913a687a29a132c8a88b6395e7546dc2fd02ae38f59b4bc6cd9dbc8cdb44d',
    'AimbWorkspaceDispatch.psm1':'6b56125b9e723f3fa0a1c4c882049b7d260a099a1966081740c593a580e08c98',
-   'AimbWorkspaceCycle.psm1':'7cbf14c7f5881f7ea556d83d28f5e263325d1a27627b8dcdfd1d891c5d7f566e'
+   'AimbWorkspaceCycle.psm1':'23d202d3936a52c4178110106745b6faccde76c2b0ff45b626706cd92576d915'
   };
   for(const [name,pin] of Object.entries(pins)){
    const bytes=execFileSync('git',['show','HEAD:src/'+name],{cwd:process.env.GITHUB_WORKSPACE});

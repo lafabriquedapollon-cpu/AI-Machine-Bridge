@@ -61,8 +61,19 @@ try {
     Assert-True ((Get-AimbWorkspaceAckState ([pscustomobject]@{received='true'})) -ceq 'ack_missing') 'string acknowledgement refused'
     Assert-True ((Get-AimbWorkspaceAckState $null) -ceq 'ack_missing') 'null acknowledgement missing'
     Assert-True ([IO.File]::ReadAllText($target,$utf8) -ceq $text) 'final contents unchanged by refused actions'
-    if ($script:checks -ne 21) { throw ('unexpected assertion count '+$script:checks) }
-    Write-Output '21/21 PASS: local agent envelope cycle; no network transport or new admission'
+    # The real server limits the full UTF-8 JSON body to 14,000 bytes.
+    $plain='a'*8192
+    [IO.File]::WriteAllText($target,$plain,$utf8)
+    $r=Cycle @{command=@{id=$readId;action='read_workspace_text';filename='note.txt'}}
+    Assert-True ($r.reply.result.ok -and $r.reply.result.content -ceq $plain -and $r.reply.result.size_bytes -eq 8192) 'plain 8192-byte read still fits wire limit'
+    $escaped='"'*8192
+    [IO.File]::WriteAllText($target,$escaped,$utf8)
+    $rawReply=[ordered]@{device_id=$device;purpose='result';agent_version='0.5.0';job_id=$readId;action='read_workspace_text';result=[ordered]@{ok=$true;filename='note.txt';content=$escaped;size_bytes=8192}}
+    Assert-True ($utf8.GetByteCount((ConvertTo-Json -InputObject $rawReply -Compress -Depth 12)) -gt 14000) 'valid local UTF8 snapshot exceeds wire budget after JSON escaping'
+    $r=Cycle @{command=@{id=$readId;action='read_workspace_text';filename='note.txt'}}
+    Assert-True ($r.state -ceq 'result_ready' -and $r.reply.job_id -ceq $readId -and $r.reply.result.ok -eq $false -and $r.reply.result.error -ceq 'too_large' -and (@($r.reply.result.PSObject.Properties.Name | Sort-Object) -join ',') -ceq 'error,ok' -and $utf8.GetByteCount((ConvertTo-Json -InputObject $r.reply -Compress -Depth 12)) -le 14000 -and [IO.File]::ReadAllText($target,$utf8) -ceq $escaped) 'oversized serialized read returns correlated admitted refusal without changing source'
+    if ($script:checks -ne 24) { throw ('unexpected assertion count '+$script:checks) }
+    Write-Output '24/24 PASS: local agent envelope cycle; no network transport or new admission'
 } finally {
     if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
     [IO.Directory]::Delete($root,$false)

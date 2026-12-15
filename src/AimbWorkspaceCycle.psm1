@@ -59,6 +59,15 @@ function Invoke-AimbWorkspaceCycle {
         $result=[ordered]@{ok=$result.ok;filename=$result.filename;content=$result.content;size_bytes=$result.size_bytes}
     }
     $reply=[ordered]@{device_id=$TrustedDeviceId;purpose='result';agent_version='0.5.0';job_id=$id;action=$action;result=$result}
+    # The server caps the UTF-8 JSON request body, not the raw file bytes.
+    # A valid local snapshot can expand past this cap when JSON escapes it.
+    # Return the admitted business refusal instead of sending an oversized read.
+    if ($action -ceq 'read_workspace_text' -and $result.ok -eq $true) {
+        $body=ConvertTo-Json -InputObject $reply -Compress -Depth 12
+        if ([Text.Encoding]::UTF8.GetByteCount($body) -gt 14000) {
+            $reply.result=[ordered]@{ok=$false;error='too_large'}
+        }
+    }
     New-CycleState 'result_ready' $reply
 }
 function Get-AimbWorkspaceAckState {
