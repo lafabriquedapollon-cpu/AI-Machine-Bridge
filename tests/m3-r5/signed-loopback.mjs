@@ -7,7 +7,8 @@ import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.platform!=='win32')throw Error('hosted_windows_only');
 const exact=process.argv.includes('--exact-candidate');
-const certificate=process.argv.includes('--certificate-candidate');
+const lifecycle=process.argv.includes('--vm-lifecycle');
+const certificate=lifecycle||process.argv.includes('--certificate-candidate');
 if(exact&&certificate)throw Error('fixture_mode_conflict');
 if(exact&&process.env.AIMB_PRIVATE_REPO!=='true')throw Error('private_repo_required');
 const tmp=await mkdtemp(join(process.env.RUNNER_TEMP,'aimb-r5-http-'));
@@ -92,9 +93,9 @@ try{
   console.log('VM_AGENT_STAGE: 3/3 exact module pins, reviewed block pin, ephemeral CurrentUser certificate');
  }else await writeFile(keyPath,xml,'utf8');
  await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
- const script=certificate?join(agentRoot,'WorkspaceVmAgent.ps1'):fileURLToPath(new URL(exact?'../m3-r6/Test-ExactCandidate.ps1':'./Test-SignedLoopback.ps1',import.meta.url));
- const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script],{stdio:'inherit',env:{...process.env,AIMB_FIXTURE_PORT:String(server.address().port),AIMB_FIXTURE_ROOT:workspace,AIMB_FIXTURE_KEY:keyPath}});
- const timer=setTimeout(()=>child.kill(),60000);
+ const script=lifecycle?fileURLToPath(new URL('../m3-r7/Test-InstalledLifecycle.ps1',import.meta.url)):certificate?join(agentRoot,'WorkspaceVmAgent.ps1'):fileURLToPath(new URL(exact?'../m3-r6/Test-ExactCandidate.ps1':'./Test-SignedLoopback.ps1',import.meta.url));
+ const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script],{stdio:'inherit',env:{...process.env,AIMB_FIXTURE_PORT:String(server.address().port),AIMB_FIXTURE_ROOT:workspace,AIMB_FIXTURE_KEY:keyPath,AIMB_FIXTURE_AGENT:agentRoot}});
+ const timer=setTimeout(()=>child.kill(),lifecycle?150000:60000);
  try{await new Promise((yes,no)=>{child.once('error',no);child.once('exit',(code)=>code===0?yes():no(Error('client_failed_'+code)));});}
  finally{clearTimeout(timer);}
  if(completed!==3||validPoll!==3||tamper!==((exact||certificate)?0:1)||replay!==((exact||certificate)?0:3)||shape!==((exact||certificate)?0:1)||leased)throw Error('peer_counts_mismatch');
