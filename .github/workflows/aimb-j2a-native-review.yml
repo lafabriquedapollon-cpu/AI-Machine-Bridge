@@ -1,0 +1,25 @@
+# Place these sanitized review sources at tests/j2a-native-review/ on an approved CI branch.
+# Do not include the private R12 archive or actual backup.
+name: AIMB J2-A native candidate fixture
+on:
+  push:
+    branches: [ci/j2a-native-review]
+    paths:
+      - "tests/j2a-native-review/**"
+      - ".github/workflows/aimb-j2a-native-review.yml"
+permissions:
+  contents: read
+jobs:
+  native-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test candidate engine model
+        working-directory: tests/j2a-native-review
+        run: python -m unittest -v test_transaction
+      - name: Test exact native primitives on disposable fixture
+        working-directory: tests/j2a-native-review
+        run: python native_fixture.py
