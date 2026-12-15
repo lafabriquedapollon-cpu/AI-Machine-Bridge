@@ -2,14 +2,14 @@
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:AIMB_PRIVATE_REPO -cne 'true'){throw 'private_hosted_windows_required'}
-$zip=Join-Path $env:GITHUB_WORKSPACE 'private-ci/AIMB-R2.1-M3-R5-VM-CANDIDATE.zip'
-if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'ca2ef63eacace3f27802b2d45fe303332afffc5cb73c469f2089a0eccc963f79'){throw 'candidate_zip_pin'}
+$zip=Join-Path $env:GITHUB_WORKSPACE 'private-ci/AIMB-R2.1-M3-R9-VM-CANDIDATE.zip'
+if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'c66ac130f7dda576c099216003c64d66ea9a2de89f92408a4c35a02d81a9a472'){throw 'candidate_zip_pin'}
 $pins=[ordered]@{
 'workspace-agent.ps1'='2b73110961d89f5a272ea670d572c660f185237dcf3610c9307980b5ced3a853'
 'AimbWorkspaceText.psm1'='5a3a75a5ca58c5376293e1791768135dea8bdf34b4d99e4f035a673e97fb4f47'
 'AimbWorkspaceRead.psm1'='320913a687a29a132c8a88b6395e7546dc2fd02ae38f59b4bc6cd9dbc8cdb44d'
 'AimbWorkspaceDispatch.psm1'='6b56125b9e723f3fa0a1c4c882049b7d260a099a1966081740c593a580e08c98'
-'AimbWorkspaceCycle.psm1'='7cbf14c7f5881f7ea556d83d28f5e263325d1a27627b8dcdfd1d891c5d7f566e'
+'AimbWorkspaceCycle.psm1'='23d202d3936a52c4178110106745b6faccde76c2b0ff45b626706cd92576d915'
 }
 $root=Join-Path $env:RUNNER_TEMP ('aimb-exact-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
