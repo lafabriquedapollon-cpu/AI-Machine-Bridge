@@ -1,0 +1,32 @@
+name: AIMB M3-R14 recovery readiness integrated VM
+on:
+  pull_request:
+    paths:
+      - 'tests/m3-r14-rec-ready/**'
+      - '.github/workflows/aimb-m3-r14-rec-ready.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-recovery:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Integrated native metadata recovery fixture
+        shell: powershell
+        run: |
+          & ./tests/m3-r14-rec-ready/Test-NativeRecovery.ps1
+  certificate-transition:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Synthetic certificate transition
+        shell: powershell
+        run: |
+          & ./tests/m3-r14-rec-ready/Test-CertificateTransition.ps1
