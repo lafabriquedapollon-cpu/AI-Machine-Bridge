@@ -18,8 +18,10 @@ function normalize(m){
  const seen=new Set();
  const entries=m.entries.map((e,i)=>{
   const kind=i<33?'agent-file':i===33?'external-dependency':'task-xml';
-  if(!exact(e,'access,attributes,group,id,kind,name,owner,sacl,sha256,size')||e.id!==slots[i]||e.kind!==kind||!label(e.name)||!hex(e.sha256)||!Number.isSafeInteger(e.size)||e.size<1||e.size>1024*1024||!Number.isInteger(e.attributes)||e.attributes<0||e.attributes>0xffffffff||!bounded(e.access)||!sid(e.owner)||!sid(e.group)||!(e.sacl===null||bounded(e.sacl)))throw Error('invalid_mapping');
-  const name=e.name.toLowerCase();
+  if(!exact(e,'access,attributes,group,id,kind,name,owner,sacl,sha256,size')||e.id!==slots[i]||e.kind!==kind||!label(e.name)||!hex(e.sha256)||!Number.isSafeInteger(e.size)||e.size<0||e.size>1024*1024||(e.size===0&&(kind!=='agent-file'||e.sha256!==sha(Buffer.alloc(0))))||!Number.isInteger(e.attributes)||e.attributes<0||e.attributes>0xffffffff||!bounded(e.access)||!sid(e.owner)||!sid(e.group)||!(e.sacl===null||bounded(e.sacl)))throw Error('invalid_mapping');
+  // Identity is a typed flat label; the single external dependency has its own namespace.
+  // This does not authorize paths or bind a real location; local admission must do so.
+  const name=kind+':'+e.name.toLowerCase();
   if(seen.has(name))throw Error('duplicate_mapping');
   seen.add(name);
   return {id:e.id,kind:e.kind,name:e.name,size:e.size,sha256:e.sha256,attributes:e.attributes,access:e.access,owner:e.owner,group:e.group,sacl:e.sacl};

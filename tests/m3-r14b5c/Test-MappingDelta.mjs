@@ -24,7 +24,7 @@ try{
  assert.throws(()=>recover(archive,reference,refHash,moved),/mapping_pin_mismatch/);pass('independently pinned mapping prevents substitution');
  const path=structuredClone(mapping);path.entries[33].name='../outside';
  assert.throws(()=>mappingDigest(path),/invalid_mapping/);pass('path traversal refused');
- const duplicate=structuredClone(mapping);duplicate.entries[33].name=duplicate.entries[0].name.toUpperCase();
+ const duplicate=structuredClone(mapping);duplicate.entries[1].name=duplicate.entries[0].name.toUpperCase();
  assert.throws(()=>mappingDigest(duplicate),/duplicate_mapping/);pass('case-insensitive mapping collision refused');
  const edit=f=>{const w=JSON.parse(open(archive,key).toString('utf8'));f(w);return seal(Buffer.from(JSON.stringify(w)),key);};
  assert.throws(()=>recover(edit(w=>w.mapping.entries[33].kind='agent-file')),/invalid_mapping/);pass('dependency type cannot be substituted');
