@@ -1,0 +1,22 @@
+name: J2-A V2 documentary comparator candidate
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-review-v2.yml','tests/j2a-review-v2/**']
+permissions:
+  contents: read
+jobs:
+  documentary-only:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Qualify synthetic comparison and rejection cases
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests/j2a-review-v2 -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import hashlib,pathlib; p=pathlib.Path('tests/j2a-review-v2/j2a_review_v2.py'); b=p.read_bytes(); print('V2_CANDIDATE_BYTES',len(b),'SHA256',hashlib.sha256(b).hexdigest())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
