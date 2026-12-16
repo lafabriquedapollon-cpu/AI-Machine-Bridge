@@ -1,0 +1,58 @@
+name: AIMB VM-first native transaction with durable checkpoint
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths:
+      - '.github/workflows/aimb-poc-vm-first.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-native-checkpoint:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Integrate existing native fixture and checkpoint guard
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = (Join-Path $PWD 'tests/j2a-native-review') + ';' + (Join-Path $PWD 'tests/j2a-checkpoint-review')
+          @'
+          import os, tempfile
+          from pathlib import Path
+          import native_fixture
+          from transaction import require
+          from review_guards import GuardedJournal, LocalLock
+          from checkpoint_store import SQLiteCheckpoint
+
+          require(os.name == 'nt' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted' and os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_OS') == 'Windows', 'isolated Windows runner only')
+          observed = {}
+          class FixtureJournal(GuardedJournal):
+              def __init__(self, path, create=False):
+                  path = Path(path)
+                  cp_path = path.with_suffix('.checkpoint.db')
+                  tx = path.stem
+                  cp = SQLiteCheckpoint.provision_fixture(cp_path, tx) if create else SQLiteCheckpoint(cp_path, tx)
+                  super().__init__(path, cp, tx, create=create)
+                  row = observed.setdefault(tx, {'create': 0, 'reopen': 0, 'events': []})
+                  row['create' if create else 'reopen'] += 1
+                  self.check()
+              def add(self, event, **details):
+                  super().add(event, **details)
+                  require(SQLiteCheckpoint(self.cp.path, self.tx).read() == self.value(), 'durable checkpoint mismatch')
+                  observed[self.tx]['events'].append(event)
+          with tempfile.TemporaryDirectory(prefix='aimb-vm-first-', dir=os.environ['RUNNER_TEMP']) as d:
+              lock = Path(d) / 'fixture.lock'
+              lock.write_bytes(b'0')
+              native_fixture.Journal = FixtureJournal
+              with LocalLock(lock):
+                  native_fixture.run()
+          row = observed['journal']
+          require(row['create'] == 1 and row['reopen'] == 1, 'native journal not reopened')
+          require(row['events'].count('CANDIDATE_VERIFIED_DISABLED') == 1, 'apply checkpoint absent')
+          require(row['events'].count('BASELINE_VERIFIED_DISABLED') == 1 and row['events'][-1] == 'BASELINE_RELEASED', 'rollback checkpoint absent')
+          require(observed['collision']['events'] == [], 'collision changed journal')
+          print('VM_FIRST_NATIVE_CHECKPOINT: PASS; native fixture with durable local checkpoint, not independent custody or official POC admission')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
