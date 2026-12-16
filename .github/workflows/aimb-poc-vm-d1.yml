@@ -1,0 +1,30 @@
+name: AIMB VM-first persistent Worker evidence lab
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-poc-vm-d1.yml','tests/vm-d1-lab/**']
+permissions:
+  contents: read
+jobs:
+  d1-restart-lab:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install local workerd runtime
+        shell: pwsh
+        run: |
+          npm install --prefix tests/vm-d1-lab --no-save --no-package-lock --no-audit --no-fund miniflare@4.20260518.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Persist synthetic signed evidence across local runtime restarts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          node --check tests/vm-d1-lab/lab-persistent-worker.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check tests/vm-d1-lab/test-d1-restart.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/vm-d1-lab/test-d1-restart.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
