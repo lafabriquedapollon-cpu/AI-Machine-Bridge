@@ -1,0 +1,30 @@
+name: AIMB VM-first Worker MCP evidence lab
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-poc-vm-worker-mcp.yml','tests/vm-worker-lab/**']
+permissions:
+  contents: read
+jobs:
+  worker-mcp-lab:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install exact local runtime version
+        shell: pwsh
+        run: |
+          npm install --prefix tests/vm-worker-lab --no-save --no-package-lock --no-audit --no-fund miniflare@4.20260518.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Local workerd MCP evidence readback without remote commands
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          node --check tests/vm-worker-lab/lab-evidence-worker.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check tests/vm-worker-lab/test-worker-evidence.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/vm-worker-lab/test-worker-evidence.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
