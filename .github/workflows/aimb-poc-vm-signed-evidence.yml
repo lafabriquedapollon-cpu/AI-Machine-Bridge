@@ -2,7 +2,7 @@ name: AIMB VM-first signed CRUD evidence
 on:
   push:
     branches: [ci/poc-vm-first]
-    paths: ['.github/workflows/aimb-poc-vm-signed-evidence.yml']
+    paths: ['.github/workflows/aimb-poc-vm-signed-evidence.yml', 'tests/vm-first/**']
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,12 @@ jobs:
           persist-credentials: false
       - name: Signed loopback receipts from isolated fixed CRUD fixture
         shell: pwsh
-        run: node tests/vm-first/signed-crud-evidence.mjs
+        run: |
+          $ErrorActionPreference='Stop'
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tests/vm-first/Test-SignedCrudEvidence.ps1'),[ref]$tokens,[ref]$errors)
+          if ($errors.Count -ne 0) { throw 'fixture_parse_error' }
+          node --check tests/vm-first/signed-crud-evidence.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/vm-first/signed-crud-evidence.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
