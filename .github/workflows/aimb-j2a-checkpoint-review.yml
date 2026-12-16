@@ -1,0 +1,25 @@
+name: AIMB J2-A checkpoint guards fixture
+on:
+  push:
+    branches: [ci/j2a-checkpoint-review]
+    paths:
+      - 'tests/j2a-checkpoint-review/**'
+      - '.github/workflows/aimb-j2a-checkpoint-review.yml'
+permissions:
+  contents: read
+jobs:
+  checkpoint-guards:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Qualify only checkpoint and lock guards
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'tests/j2a-native-review'
+          Push-Location tests/j2a-checkpoint-review
+          python -m unittest -v test_checkpoint_store
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
