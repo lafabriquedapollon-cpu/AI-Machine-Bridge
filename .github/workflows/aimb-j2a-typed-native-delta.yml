@@ -1,0 +1,21 @@
+name: J2-A typed native binding delta
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-typed-native-delta.yml','tests/j2a-native-delta/**']
+permissions:
+  contents: read
+jobs:
+  typed-native-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Native typed observations and existing documentary contract
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = (Join-Path $PWD 'tests/j2a-native-review') + ';' + (Join-Path $PWD 'tests/j2a-review-v2')
+          python tests/j2a-native-delta/typed_native_fixture.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
