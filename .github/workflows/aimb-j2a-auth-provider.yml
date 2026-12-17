@@ -1,0 +1,25 @@
+name: J2-A authenticated checkpoint provider delta
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-auth-provider.yml','tests/j2a-auth-provider/**']
+permissions:
+  contents: read
+jobs:
+  auth-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned local runtime
+        shell: pwsh
+        run: |
+          npm install --prefix tests/j2a-auth-provider --no-save --no-package-lock --no-audit --no-fund miniflare@4.20260518.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify authentication delta only
+        shell: pwsh
+        run: |
+          node tests/j2a-auth-provider/test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
