@@ -1,0 +1,20 @@
+name: J2-A SACL audit read delta
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-sacl-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit-read:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read SACL using existing process token only
+        shell: pwsh
+        run: |
+          python tests/j2a-sacl-audit/qualify.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
