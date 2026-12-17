@@ -1,0 +1,33 @@
+name: J2-A exact R12 WAN convergence
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-exact-r12-wan.yml']
+permissions:
+  contents: read
+  issues: write
+jobs:
+  exact-r12-wan:
+    if: github.repository == 'lafabriquedapollon-cpu/AI-Machine-Bridge' && github.ref == 'refs/heads/ci/poc-vm-first'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned crypto
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exact private R12 as inert data with external checkpoint
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AIMB_J2A_R12_HANDOFF: ${{ secrets.AIMB_J2A_R12_HANDOFF }}
+          QUAL_ISSUE: '5'
+          QUAL_TAG: '06638d2d2462b41afa21925bf4ab440a'
+          QUAL_OWNER_PUB: 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqrLNZwRJXOiWgpPTrewghFVXWsJClY1u2zgB5xn+jSZ6O1Z9oUD1QmvhtcoXhF3FWbG1N3ajE2ilu56sbgWBRG1BRyIk9qux9PyXjiky5qfAR+9QZ9YiPQKVGxZ1BYsxl01pk2pdv9T62RP1HrN0k1r69c/gQxKiZKTUh/SrsZ3jJUNi3W6DotIlGovnS/0ILni2ADjmHByk43e0KKp4Yllo5CeGvtG6e6m3z+wIRVRsitU2urFZC6eFop2f4USaATlTH3aTCUdrovIP+Y2IPqrdIjotyT1g/SiLUO21L9JsW1EzNPjvcpb5KPwXx4CHDXy2PJsaeaoZrkbA1Fv9bf0GaP4jqfpv4uHBj8AAR7WgxBufwL8ktOR6TLSB7utftvjgEzUyf3aHOMc2j6WX2udr24bFJyDnM9nUfNMnqDHwZ5H7yk3XkKeqX7M0+EXHpC4BY4LlwSQVrNZKdldeNcIbF+sH2LsQXymzuXMD7e9/+xPOApwCd1ef1zmOjBxhAgMBAAE='
+        run: |
+          python tests/j2a-exact-r12-wan/run_wan.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
