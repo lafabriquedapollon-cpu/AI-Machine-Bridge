@@ -1,0 +1,68 @@
+name: J2-A private R12 handoff preflight
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-private-handoff.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  private-handoff:
+    if: github.repository == 'lafabriquedapollon-cpu/AI-Machine-Bridge' && github.ref == 'refs/heads/ci/poc-vm-first'
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - name: Verify private package in memory only
+        shell: pwsh
+        env:
+          AIMB_J2A_R12_HANDOFF: ${{ secrets.AIMB_J2A_R12_HANDOFF }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import os, sys, io, base64, hashlib, zipfile, re
+          def need(ok, reason):
+              if not ok: raise SystemExit(reason)
+          need(os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
+               and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+               and os.environ.get("RUNNER_OS") == "Windows", "HOLD_NOT_HOSTED_WINDOWS")
+          need(os.environ.get("GITHUB_REF") == "refs/heads/ci/poc-vm-first", "HOLD_WRONG_REF")
+          # No collection of credential values or environment dump.
+          denied = {"CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "CLOUDFLARE_GLOBAL_API_KEY",
+                    "CF_API_TOKEN", "CF_API_KEY", "CF_TOKEN", "CLOUDFLARE_ACCESS_TOKEN"}
+          need(not any(os.environ.get(k) for k in denied), "HOLD_CLOUDFLARE_ADMIN_ENV")
+          encoded = os.environ.pop("AIMB_J2A_R12_HANDOFF", "")
+          need(bool(encoded), "HOLD_PRIVATE_PACKAGE_NOT_PROVISIONED")
+          try:
+              raw = base64.b64decode(encoded, validate=True)
+          except Exception:
+              raise SystemExit("HOLD_INVALID_ENCODING")
+          del encoded
+          sha = lambda b: hashlib.sha256(b).hexdigest()
+          need(len(raw) == 18363 and sha(raw) == "c9d6c60d3fa368bb421c99523425554e93aec131b1e8e9ea0b52ce6c26b39b05",
+               "HOLD_PACKAGE_PIN")
+          try:
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  entries = z.infolist()
+                  names = z.namelist()
+                  need(len(entries) == len(set(names)) == 9, "HOLD_ZIP_INVENTORY")
+                  need(all(not x.is_dir() and x.file_size <= 65536 and not x.flag_bits & 1 for x in entries), "HOLD_ZIP_MEMBER")
+                  need(z.testzip() is None, "HOLD_ZIP_CRC")
+                  sums = {}
+                  for line in z.read("SHA256SUMS.txt").decode("ascii").splitlines():
+                      m = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_./-]+)", line)
+                      need(m is not None, "HOLD_SUM_FORMAT")
+                      h, name = m.groups()
+                      need(name not in sums and not name.startswith("/") and ".." not in name.split("/"), "HOLD_SUM_SCOPE")
+                      sums[name] = h
+                  need(len(sums) == 8 and set(sums) == set(names) - {"SHA256SUMS.txt"}, "HOLD_SUM_COVERAGE")
+                  need(all(sha(z.read(n)) == h for n,h in sums.items()), "HOLD_SUM_MISMATCH")
+                  need(sum(n.startswith("payload/") for n in sums) == 5, "HOLD_PAYLOAD_COUNT")
+                  need(sha(z.read("manifest.json")) == "d0222829087d619330ba4db95f7dad077417786c0fd88f5718bab06e721bd47d", "HOLD_MANIFEST")
+          except (zipfile.BadZipFile, KeyError, UnicodeError, OSError):
+              raise SystemExit("HOLD_ZIP_INVALID")
+          del raw
+          print("R12_PRIVATE_HANDOFF_PASS: size/hash exact; CRC 9/9; checksums 8/8; payload 5/5")
+          print("HOSTED_WINDOWS_JOB_SCOPE: known Cloudflare admin env variables absent; no admin credential provisioned by workflow")
+          print("HOLD_FULL_CUSTODY_ATTESTATION_AND_ADMISSION: no payload execution, no extraction, no deployment")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
