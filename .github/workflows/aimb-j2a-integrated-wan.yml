@@ -1,0 +1,31 @@
+name: J2-A integrated native transaction WAN
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-j2a-integrated-wan.yml']
+permissions:
+  contents: read
+  issues: write
+jobs:
+  integrated:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned crypto
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Integrated synthetic transaction
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUAL_ISSUE: '4'
+          QUAL_TAG: '54529368b3b4c1023166086ec988c518'
+          QUAL_OWNER_PUB: 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApG5CvbUnqZQnBCXyzdWYOfQRreAQlelQ9bseXyQGUhkbolJUEEQMfYed5Jv+ypXwJ4tMVzKooGIoLmd0q6ltgTeMhabFZD11il5UU46VHGxEMZUx74BKUZCbGzSizzAlKCLM8VA43VyDLkM4DpTIrpLjZZqWXXoN2IknOjH7fjAc8YQUW8c6FwZZYkI3GTn6i9aDBUDG4lhqwyqTw5AFaSyHOAihvmAdoYcvzAwQ/HJvQWytbCmgLWddMj1mfUBHcm2iyq9Kj2pwnYqaTe5L2iTci613WTonbpLXByaNd9OlULiXoAZxKtPxm8nTM/yhr989y1ZwlUwp4yRamjSPm7IEC/SKiCNWsUlULVGOL7UjP0HFoPraSCkUL9jO2BTTUBsNsr4dDh/VDWT6JGa55796+kDFSKHuKv/4a14pnEvIfF5XVQGSWX+AlhLOrQVLr2+DdpBK+xMaTrOCytrCOkmnbzMfTS8PQfPZN1qGUdJz8BlWuk7pRQp8yffq1aWvAgMBAAE='
+        run: |
+          python tests/j2a-integrated-wan/qualify.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
