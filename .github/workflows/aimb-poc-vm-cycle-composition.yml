@@ -1,0 +1,109 @@
+name: AIMB VM-first cycle composition (offline)
+on:
+  push:
+    branches: [ci/poc-vm-first]
+    paths: ['.github/workflows/aimb-poc-vm-cycle-composition.yml']
+permissions:
+  contents: read
+jobs:
+  offline-cycle:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compose existing agent cycle with fixed signed local fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-StrictMode -Version Latest
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'hosted Windows fixture only' }
+          $pins=@{
+            'src/AimbWorkspaceCycle.psm1'='5689904a1fe7b24ed45e81dc27695f80195d3352'
+            'src/AimbWorkspaceDispatch.psm1'='01f120f2b55fe1e0b4d954cd9b74c2b292081cfd'
+            'src/AimbWorkspaceMutation.psm1'='bedc78a6ecb1a04dd72e26a169f4b210900caffc'
+          }
+          foreach ($p in $pins.Keys) {
+            $actual=git hash-object -- $p
+            if ($LASTEXITCODE -ne 0 -or $actual -cne $pins[$p]) { throw 'source pin mismatch' }
+          }
+          Import-Module (Join-Path $PWD 'src/AimbWorkspaceCycle.psm1') -ErrorAction Stop
+          Import-Module (Join-Path $PWD 'src/AimbWorkspaceMutation.psm1') -ErrorAction Stop
+          $root=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP ('aimb-cycle-'+[guid]::NewGuid().ToString('N'))))
+          [void][IO.Directory]::CreateDirectory($root)
+          $name='note.txt'
+          $target=Join-Path $root $name
+          $neighbor=Join-Path $root 'neighbor.txt'
+          $device='synthetic-offline-cycle'
+          $utf8=[Text.UTF8Encoding]::new($false,$true)
+          $signer=[Security.Cryptography.RSA]::Create(2048)
+          $key=[Security.Cryptography.RSA]::Create()
+          $key.ImportParameters($signer.ExportParameters($false))
+          function HashText([string]$v) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($v))).ToLowerInvariant() }
+          function Check([bool]$ok,[string]$label) { if (-not $ok) { throw $label }; Write-Output "PASS: $label" }
+          function Cycle($fields) {
+            $id=[guid]::NewGuid().ToString()
+            $job=[ordered]@{id=$id}
+            foreach ($k in $fields.Keys) { $job[$k]=$fields[$k] }
+            $poll=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject @{command=$job} -Compress -Depth 8)
+            $state=Invoke-AimbWorkspaceCycle -TrustedRoot $root -TrustedDeviceId $device -PollResponse $poll
+            if ($state.state -ceq 'result_ready') {
+              $wire=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $state.reply -Compress -Depth 12)
+              if ($wire.job_id -cne $id -or $wire.device_id -cne $device -or $wire.action -cne $fields.action -or $wire.purpose -cne 'result') { throw 'correlation failed' }
+              return $wire.result
+            }
+            if ($state.state -ceq 'blocked' -and $null -eq $state.reply) { return [pscustomobject]@{ok=$false;blocked=$true} }
+            throw 'unexpected cycle state'
+          }
+          # Fixed fixture calls, not a dispatcher: no poll fields enter the mutation engine.
+          # The ephemeral signing key is CI-only and never derives from a job.
+          function FixtureChange($id,$action,$before,$after,$text) {
+            $digest=HashText (@('aimb-local-v1',$root,$name,$id,$action,$before,$after) -join [char]10)
+            $exp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+120
+            $msg=@('aimb-local-signature-v1',$digest,$exp.ToString([Globalization.CultureInfo]::InvariantCulture)) -join [char]10
+            $sig=$signer.SignData($utf8.GetBytes($msg),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $p=@{Root=$root;Name=$name;OperationId=$id;Action=$action;ExpectedBefore=$before;ExpectedAfter=$after;ApprovedDigest=$digest;ApprovalExpiresUtc=$exp;ApprovalSignature=$sig;TrustedApprovalKey=$key}
+            if ($action -ceq 'modify') { $p.NewText=$text }
+            Invoke-AimbLocalTextChange @p
+          }
+          function ReadNote { Cycle @{action='read_workspace_text';filename=$name} }
+          try {
+            $one='AIMB cycle original'
+            $two='AIMB cycle modified'
+            $h1=HashText $one
+            $h2=HashText $two
+            [IO.File]::WriteAllText($neighbor,'invariant',$utf8)
+            $nh=(Get-FileHash -LiteralPath $neighbor).Hash
+            $r=Cycle @{action='create_workspace_text';filename=$name;content_text=$one;content_sha256=(HashText ($name+[char]10+$one))}
+            Check ($r.ok -and $r.created) 'existing cycle create and wire correlation'
+            $r=ReadNote
+            Check ($r.ok -and $r.content -ceq $one -and (Get-FileHash -LiteralPath $target).Hash -ieq $h1) 'cycle read and independent raw hash'
+            $id=[guid]::NewGuid().ToString()
+            $r=FixtureChange $id 'modify' $h1 $h2 $two
+            $read=ReadNote
+            Check ($r.ok -and $read.ok -and $read.content -ceq $two -and (Get-FileHash -LiteralPath $target).Hash -ieq $h2) 'fixed local change observed through existing cycle'
+            $r=FixtureChange $id 'restore-modify' $h2 $h1 ''
+            $read=ReadNote
+            Check ($r.ok -and $read.ok -and $read.content -ceq $one -and (Get-FileHash -LiteralPath $target).Hash -ieq $h1) 'restored bytes observed through cycle'
+            $id2=[guid]::NewGuid().ToString()
+            $r=FixtureChange $id2 'remove' $h1 'absent' ''
+            $read=ReadNote
+            $list=Cycle @{action='list_workspace_files'}
+            Check ($r.ok -and -not $read.ok -and $read.error -ceq 'not_found' -and $list.ok -and @($list.files | Where-Object { $_.name -ceq $name }).Count -eq 0 -and -not [IO.File]::Exists($target)) 'local reversible removal observed by read and list cycle'
+            $r=FixtureChange $id2 'restore-remove' 'absent' $h1 ''
+            $read=ReadNote
+            Check ($r.ok -and $read.ok -and $read.content -ceq $one -and (Get-FileHash -LiteralPath $target).Hash -ieq $h1) 'local removal recovery observed by cycle'
+            foreach ($action in @('modify_workspace_text','delete_workspace_text','remove_workspace_text')) {
+              $r=Cycle @{action=$action;filename=$name}
+              Check (-not $r.ok -and $r.blocked) "existing cycle refuses $action"
+            }
+            Check ((Get-AimbWorkspaceAckState -Ack ([pscustomobject]@{received=$false})) -ceq 'ack_missing') 'false acknowledgement stays missing'
+            Check ((Get-AimbWorkspaceAckState -Ack ([pscustomobject]@{received=$true})) -ceq 'ack_received') 'true acknowledgement recognized'
+            Check ((Get-FileHash -LiteralPath $neighbor).Hash -ceq $nh -and (Get-FileHash -LiteralPath $target).Hash -ieq $h1) 'final target and neighbor invariant'
+            Write-Output 'OFFLINE_CYCLE_COMPOSITION_PASS; no remote mutation route, no agent installation, no operational admission'
+          } finally {
+            $key.Dispose()
+            $signer.Dispose()
+            Remove-Item -LiteralPath $root -Recurse -Force
+          }
