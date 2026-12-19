@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: e8da4bfbc2a959d39a5d6fa994570bc35b5c9c4d
+          ref: 271eda5129140d6d4a6ea93e8d3abb75448b7bee
           persist-credentials: false
       - name: Verify handle-bound fixed diagnostic inside standard AppContainer
         shell: pwsh
