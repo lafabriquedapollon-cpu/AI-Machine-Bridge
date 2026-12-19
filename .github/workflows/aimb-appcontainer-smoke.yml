@@ -1,4 +1,4 @@
-name: AIMB hosted AppContainer standard-token proof
+name: AIMB Python diagnostic inside hosted standard AppContainer
 
 on:
   push:
@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: d6448cfd743be46b63d5789d5555efa75c5cd321
+          ref: 1ee5c836a9962a38f91da33ba6e5f2d20af039e5
           persist-credentials: false
-      - name: Run exact isolation probe under temporary standard CI identity
+      - name: Run fixed Python diagnostic inside standard AppContainer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -39,9 +39,12 @@ jobs:
           $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
           $build = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) ('aimb-ci-' + [guid]::NewGuid().ToString('N'))
           $scratch = Join-Path $build 'scratch'
-          $exe = Join-Path $build 'AppContainerSmoke.exe'
+          $exe = Join-Path $build 'AppContainerDiagnostic.exe'
+          $payload = Join-Path $build 'payload'
+          $runtime = Join-Path $payload 'runtime'
+          $zip = Join-Path $build 'python-3.12.10-embed-amd64.zip'
           $compiler = Join-Path $system 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerSmoke.cs').ProviderPath
+          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerDiagnostic.cs').ProviderPath
           $holder = $null
           $secret = $null
           $account = $null
@@ -56,7 +59,32 @@ jobs:
             New-Item -ItemType Directory -Path $scratch | Out-Null
             & $compiler /nologo /target:exe /platform:x64 "/out:$exe" $source
             if ($LASTEXITCODE -ne 0) { throw 'Fixture compiler failed' }
-            Write-Output 'Exact AppContainer probe compiled.'
+            Write-Output 'Fixed AppContainer diagnostic broker compiled.'
+
+            $phase = 'pinned embedded Python and five-fixture staging'
+            New-Item -ItemType Directory -Path $payload | Out-Null
+            New-Item -ItemType Directory -Path $runtime | Out-Null
+            Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -TimeoutSec 45 -MaximumRedirection 0 -OutFile $zip
+            $expected = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) {
+              throw 'Python archive identity not verified'
+            }
+            Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+            Copy-Item -LiteralPath 'tools/aimb-local-qa/appcontainer_integration.py' -Destination $payload
+            $files = @(
+              'tools/aimb-local-qa/diagnostic_review.py',
+              'tests/j2a-checkpoint-review/test_checkpoint_store.py',
+              'tests/j2a-checkpoint-review/review_guards.py',
+              'tests/j2a-checkpoint-review/checkpoint_store.py',
+              'tests/j2a-native-review/test_transaction.py',
+              'tests/j2a-native-review/transaction.py'
+            )
+            foreach ($relative in $files) {
+              $destination = Join-Path $payload $relative
+              New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
+              Copy-Item -LiteralPath $relative -Destination $destination
+            }
+            Write-Output "Official embedded Python 3.12.10 SHA256 verified: $expected; five fixed fixture files staged."
 
             $phase = 'temporary standard identity setup'
             $secret = [Security.SecureString]::new()
@@ -79,6 +107,7 @@ jobs:
 
             Grant-Synthetic $build $accountSid 'ReadAndExecute' $false
             Grant-Synthetic $exe $accountSid 'ReadAndExecute' $false
+            Grant-Synthetic $payload $accountSid 'ReadAndExecute' $true
             Grant-Synthetic $scratch $accountSid 'Modify' $true
             $phase = 'standard-token fixed probe launch'
             $cfg = [Diagnostics.ProcessStartInfo]::new()
@@ -104,7 +133,7 @@ jobs:
             if ($null -eq $holder) { throw 'No standard-token process handle' }
             $out = $holder.StandardOutput.ReadToEndAsync()
             $err = $holder.StandardError.ReadToEndAsync()
-            if (-not $holder.WaitForExit(30000)) {
+            if (-not $holder.WaitForExit(75000)) {
               $holder.Kill()
               [void]$holder.WaitForExit(5000)
               throw 'Fixed standard-token probe timed out'
@@ -116,7 +145,7 @@ jobs:
             if (-not [string]::IsNullOrWhiteSpace($stderr)) { $stderr.TrimEnd() | Write-Output }
             if ($holder.ExitCode -ne 0 -or $stdout -notmatch '(?m)^Parent TokenIsElevated=0\s*$' -or
                 $stdout -notmatch '(?m)^Temporary AppContainer profile removed\.\s*$' -or
-                $stdout -notmatch '(?m)^AppContainer CI: PASS: actual child token verified non-elevated; allowed fixture read; sibling access denied; profile and fixtures removed\.') {
+                $stdout -notmatch '(?m)^APPCONTAINER PYTHON PASS: token=standard; boundary=2/2; suite=19/19; replay=cached; timeout=HOLD; timeout replay=HOLD\s*$') {
               throw 'All confinement criteria were not satisfied'
             }
             $passed = $true
@@ -167,4 +196,4 @@ jobs:
             }
           }
           if (-not $passed -or -not $clean) { throw 'HOLD: standard-token AppContainer proof not complete' }
-          Write-Output 'STANDARD APPCONTAINER ISOLATION: PASS; parent and child non-elevated, synthetic boundary and cleanup verified.'
+          Write-Output 'STANDARD APPCONTAINER PYTHON DIAGNOSTIC: PASS; fixed suite, correlation, replay, timeout and cleanup verified.'
