@@ -49,3 +49,83 @@ jobs:
           print("Disabled Windows package: PASS (3/3; no tests or writes by candidate)")
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify bounded stop on fixed synthetic child only
+        shell: pwsh
+        run: |
+          @'
+          import json, os, subprocess, sys, tempfile, time
+          from pathlib import Path
+
+          if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or sys.platform != "win32":
+              sys.exit("Hosted Windows required")
+
+          DESIGN_LIMIT_SECONDS = 300
+          CI_FAST_LIMIT_SECONDS = 3
+          # All executable text is constant, synthetic, and job-local. It never starts grandchildren.
+          CHILD = {
+              "clean": 'print("READY", flush=True); print("PASS", flush=True)',
+              "delayed": 'import time; print("READY", flush=True); print("PASS", flush=True); time.sleep(60)',
+          }
+          started = 0
+          timeout_evidence = None
+
+          def attempt(case, directory):
+              global started, timeout_evidence
+              # No external argv, path, executable, duration or code input.
+              if case not in CHILD:
+                  raise RuntimeError("unexpected synthetic case")
+              marker = directory / (case + ".started")
+              receipt = directory / (case + ".json")
+              try:
+                  with marker.open("x", encoding="ascii") as m:
+                      m.write("started")
+              except FileExistsError:
+                  if receipt.exists():
+                      return ("CACHED", receipt.read_bytes())
+                  return ("HOLD", None)
+
+              proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", CHILD[case]],
+                                      cwd=directory, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      shell=False)
+              started += 1
+              deadline = CI_FAST_LIMIT_SECONDS if case == "delayed" else 10
+              t0 = time.monotonic()
+              try:
+                  out, err = proc.communicate(timeout=deadline)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  out, err = proc.communicate(timeout=8)
+                  timeout_evidence = (proc.returncode, out.splitlines(), time.monotonic() - t0)
+                  return ("HOLD", None)
+
+              if proc.returncode != 0 or err or out.splitlines() != [b"READY", b"PASS"]:
+                  return ("HOLD", None)
+              result = json.dumps({"fixture": case, "verdict": "PASS", "actual_child_exit": 0}, sort_keys=True).encode("ascii")
+              with receipt.open("xb") as f:
+                  f.write(result)
+              return ("PASS", result)
+
+          def verify(condition, name):
+              if not condition:
+                  sys.exit("Fixed child stop check failed: " + name)
+              print(name + ": PASS")
+
+          with tempfile.TemporaryDirectory(prefix="aimb-fixed-stop-") as scratch:
+              root = Path(scratch)
+              state, receipt = attempt("clean", root)
+              verify(state == "PASS" and json.loads(receipt)["actual_child_exit"] == 0 and started == 1,
+                     "Clean synthetic child exited before PASS was recorded")
+              verify(attempt("clean", root) == ("CACHED", receipt) and started == 1,
+                     "Repeated successful request did not relaunch the child")
+              verify(attempt("delayed", root) == ("HOLD", None) and started == 2,
+                     "Timed-out synthetic child returns HOLD")
+              exit_code, buffered_output, elapsed = timeout_evidence
+              verify(exit_code is not None and exit_code != 0 and buffered_output == [b"READY", b"PASS"]
+                     and CI_FAST_LIMIT_SECONDS-0.1 <= elapsed < 12 and not (root/"delayed.json").exists(),
+                     "Only the synthetic child was terminated; provisional output did not become a receipt")
+              verify(attempt("delayed", root) == ("HOLD", None) and started == 2,
+                     "Held request remained HOLD without a second child")
+          print(f"Fixed child stop: PASS (5/5); CI timeout {CI_FAST_LIMIT_SECONDS}s; design limit {DESIGN_LIMIT_SECONDS}s not elapsed")
+          '@ | python -I -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
