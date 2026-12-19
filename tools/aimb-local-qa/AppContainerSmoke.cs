@@ -194,11 +194,14 @@ public static class AppContainerSmoke {
             RunChild(lab,child,sid);
             ok=true;
         } catch (Exception ex) {
-            Console.Error.WriteLine("HOLD: "+ex.GetType().Name+": "+ex.Message);
+            Win32Exception win32=ex as Win32Exception;
+            Console.Error.WriteLine("HOLD: "+ex.GetType().Name+": "+ex.Message
+                                    +(win32==null?"":"; Win32="+win32.NativeErrorCode));
         } finally {
             if (created) {
                 int hr=DeleteAppContainerProfile(name);
                 if (hr!=0) { Console.Error.WriteLine("HOLD: profile cleanup HRESULT 0x"+hr.ToString("X8")); cleaned=false; }
+                else Console.WriteLine("Temporary AppContainer profile removed.");
             }
             if (sid!=IntPtr.Zero) FreeSid(sid);
             try { if (Directory.Exists(baseDir)) Directory.Delete(baseDir,true); }
