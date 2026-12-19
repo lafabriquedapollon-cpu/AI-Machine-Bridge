@@ -27,8 +27,9 @@ jobs:
           $build = Join-Path $env:RUNNER_TEMP ('aimb-cs-'+[guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $build -ErrorAction Stop | Out-Null
           $exe = Join-Path $build 'AppContainerSmoke.exe'
+          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerSmoke.cs').ProviderPath
           try {
-            & $compiler /nologo /target:exe /platform:x64 "/out:$exe" 'tools/aimb-local-qa/AppContainerSmoke.cs'
+            & $compiler /nologo /target:exe /platform:x64 "/out:$exe" $source
             if ($LASTEXITCODE -ne 0) { throw 'Hosted fixture compilation failed' }
             & $exe
             if ($LASTEXITCODE -ne 0) { throw 'AppContainer boundary not proved' }
