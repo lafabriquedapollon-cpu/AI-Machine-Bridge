@@ -1,4 +1,4 @@
-name: AIMB anchored fixture identity in standard AppContainer
+name: AIMB hosted AppContainer scratch differential
 
 on:
   push:
@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 271eda5129140d6d4a6ea93e8d3abb75448b7bee
+          ref: 723dfd60e26bbe6d433b90d3d0f4502e1f76f609
           persist-credentials: false
-      - name: Verify handle-bound fixed diagnostic inside standard AppContainer
+      - name: Compare synthetic scratch and tempfile writes with unchanged isolation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -39,12 +39,12 @@ jobs:
           $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
           $build = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) ('aimb-ci-' + [guid]::NewGuid().ToString('N'))
           $scratch = Join-Path $build 'scratch'
-          $exe = Join-Path $build 'AppContainerAnchor.exe'
+          $exe = Join-Path $build 'AppContainerScratch.exe'
           $payload = Join-Path $build 'payload'
           $runtime = Join-Path $payload 'runtime'
           $zip = Join-Path $build 'python-3.12.10-embed-amd64.zip'
           $compiler = Join-Path $system 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerAnchor.cs').ProviderPath
+          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerScratch.cs').ProviderPath
           $holder = $null
           $secret = $null
           $account = $null
@@ -61,7 +61,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Fixture compiler failed' }
             Write-Output 'Fixed AppContainer diagnostic broker compiled.'
 
-            $phase = 'pinned embedded Python and five-fixture staging'
+            $phase = 'pinned embedded Python and scratch probe staging'
             New-Item -ItemType Directory -Path $payload | Out-Null
             New-Item -ItemType Directory -Path $runtime | Out-Null
             Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -TimeoutSec 45 -MaximumRedirection 0 -OutFile $zip
@@ -70,20 +70,8 @@ jobs:
               throw 'Python archive identity not verified'
             }
             Expand-Archive -LiteralPath $zip -DestinationPath $runtime
-            Copy-Item -LiteralPath 'tools/aimb-local-qa/appcontainer_anchored.py' -Destination $payload
-            $files = @(
-              'tests/j2a-checkpoint-review/test_checkpoint_store.py',
-              'tests/j2a-checkpoint-review/review_guards.py',
-              'tests/j2a-checkpoint-review/checkpoint_store.py',
-              'tests/j2a-native-review/test_transaction.py',
-              'tests/j2a-native-review/transaction.py'
-            )
-            foreach ($relative in $files) {
-              $destination = Join-Path $payload $relative
-              New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
-              Copy-Item -LiteralPath $relative -Destination $destination
-            }
-            Write-Output "Official embedded Python 3.12.10 SHA256 verified: $expected; five fixed fixture files staged."
+            Copy-Item -LiteralPath 'tools/aimb-local-qa/appcontainer_scratch_probe.py' -Destination $payload
+            Write-Output "Official embedded Python 3.12.10 SHA256 verified: $expected; fixed scratch probe staged."
 
             $phase = 'temporary standard identity setup'
             $secret = [Security.SecureString]::new()
@@ -144,7 +132,7 @@ jobs:
             if (-not [string]::IsNullOrWhiteSpace($stderr)) { $stderr.TrimEnd() | Write-Output }
             if ($holder.ExitCode -ne 0 -or $stdout -notmatch '(?m)^Parent TokenIsElevated=0\s*$' -or
                 $stdout -notmatch '(?m)^Temporary AppContainer profile removed\.\s*$' -or
-                $stdout -notmatch '(?m)^APPCONTAINER ANCHORED PYTHON PASS: standard token; root and files matched; 19/19 fixed tests\s*$') {
+                $stdout -notmatch '(?m)^Scratch differential confirmed without permission edits; temporary profile and fixture removed\.\s*$') {
               throw 'All confinement criteria were not satisfied'
             }
             $passed = $true
@@ -195,4 +183,4 @@ jobs:
             }
           }
           if (-not $passed -or -not $clean) { throw 'HOLD: standard-token AppContainer proof not complete' }
-          Write-Output 'STANDARD APPCONTAINER ANCHORED DIAGNOSTIC: PASS; same held identities and bytes, mutation exclusion and cleanup verified.'
+          Write-Output 'STANDARD APPCONTAINER SCRATCH DIFFERENTIAL: PASS; no change to existing ACLs or suite.'
