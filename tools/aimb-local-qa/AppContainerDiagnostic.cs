@@ -159,9 +159,10 @@ public static class AppContainerDiagnostic {
                 !String.Equals(Path.GetFullPath(local),Path.GetFullPath(Path.Combine(profile,"AppData","Local")),
                                StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("disposable runner LocalAppData not verified");
-            environment=Marshal.StringToHGlobalUni("LOCALAPPDATA="+local+"\0SystemRoot="+windows+
+            environment=Marshal.StringToHGlobalUni("GITHUB_ACTIONS=true\0LOCALAPPDATA="+local+
+                           "\0RUNNER_ENVIRONMENT=github-hosted\0SystemRoot="+windows+
                            "\0TEMP="+Path.Combine(lab,"approved-report")+"\0TMP="+Path.Combine(lab,"approved-report")+
-                           "\0WINDIR="+windows+"\0GITHUB_ACTIONS=true\0RUNNER_ENVIRONMENT=github-hosted\0");
+                           "\0WINDIR="+windows+"\0");
             Demand(CreateProcess(child,cmd,IntPtr.Zero,IntPtr.Zero,false,
                                  ExtendedStartupInfoPresent|CreateNoWindow|UnicodeEnvironment,
                                  environment,lab,ref info,out proc),"fixed child launch");
