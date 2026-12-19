@@ -1,0 +1,51 @@
+name: AIMB local candidate disabled review only
+
+on:
+  push:
+    branches: [ci/aimb-offline-windows-19]
+    paths: ['.github/workflows/aimb-local-review-only.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  disabled-review:
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2cd4f5400c718c70da3559d92cc8bc253ac7ba75
+          persist-credentials: false
+      - name: Verify candidate refuses to execute and matches fixed fixture
+        shell: pwsh
+        run: |
+          @'
+          import os, runpy, subprocess, sys
+          from pathlib import Path
+
+          if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or sys.platform != "win32":
+              sys.exit("Hosted Windows required")
+
+          candidate = Path("tools/aimb-local-qa/diagnostic_review.py")
+          review = runpy.run_path(str(candidate))
+          assert review["REVIEW_ONLY"] is True
+          assert len(review["FIXTURE_SHA256"]) == 5
+          assert sorted(len(x) for x in review["expected_ids"].values()) == [8, 11]
+          review["verify_fixture"](Path.cwd())
+          print("Source proof: five fixtures match, inventory fixed at 8 + 11")
+
+          before = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"])
+          for args, code, exact_message in (
+              ([], 0, "REVIEW ONLY: no test, no file written."),
+              (["--run-once"], 2, "HOLD: this reviewed candidate is disabled."),
+              (["--run-once", "extra"], 2, "HOLD: only the fixed local inspection is available."),
+          ):
+              r = subprocess.run([sys.executable, "-I", "-B", str(candidate), *args], capture_output=True, text=True, timeout=15)
+              assert r.returncode == code and r.stdout.strip() == exact_message and not r.stderr
+              print(exact_message)
+          after = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"])
+          assert before == after == b""
+          print("Disabled Windows package: PASS (3/3; no tests or writes by candidate)")
+          '@ | python -I -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
