@@ -1,4 +1,4 @@
-name: AIMB Python diagnostic inside hosted standard AppContainer
+name: AIMB anchored fixture identity in standard AppContainer
 
 on:
   push:
@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 79aa8f5fdc8f426d7fafe6c8cc6f034a911b1d8d
+          ref: 7574378d5ff136f3b7b9975042698020237b2121
           persist-credentials: false
-      - name: Run fixed Python diagnostic inside standard AppContainer
+      - name: Verify handle-bound fixed diagnostic inside standard AppContainer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -39,12 +39,12 @@ jobs:
           $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
           $build = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) ('aimb-ci-' + [guid]::NewGuid().ToString('N'))
           $scratch = Join-Path $build 'scratch'
-          $exe = Join-Path $build 'AppContainerDiagnostic.exe'
+          $exe = Join-Path $build 'AppContainerAnchor.exe'
           $payload = Join-Path $build 'payload'
           $runtime = Join-Path $payload 'runtime'
           $zip = Join-Path $build 'python-3.12.10-embed-amd64.zip'
           $compiler = Join-Path $system 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerDiagnostic.cs').ProviderPath
+          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerAnchor.cs').ProviderPath
           $holder = $null
           $secret = $null
           $account = $null
@@ -70,9 +70,8 @@ jobs:
               throw 'Python archive identity not verified'
             }
             Expand-Archive -LiteralPath $zip -DestinationPath $runtime
-            Copy-Item -LiteralPath 'tools/aimb-local-qa/appcontainer_integration.py' -Destination $payload
+            Copy-Item -LiteralPath 'tools/aimb-local-qa/appcontainer_anchored.py' -Destination $payload
             $files = @(
-              'tools/aimb-local-qa/diagnostic_review.py',
               'tests/j2a-checkpoint-review/test_checkpoint_store.py',
               'tests/j2a-checkpoint-review/review_guards.py',
               'tests/j2a-checkpoint-review/checkpoint_store.py',
@@ -145,7 +144,7 @@ jobs:
             if (-not [string]::IsNullOrWhiteSpace($stderr)) { $stderr.TrimEnd() | Write-Output }
             if ($holder.ExitCode -ne 0 -or $stdout -notmatch '(?m)^Parent TokenIsElevated=0\s*$' -or
                 $stdout -notmatch '(?m)^Temporary AppContainer profile removed\.\s*$' -or
-                $stdout -notmatch '(?m)^APPCONTAINER PYTHON PASS: token=standard; boundary=2/2; suite=19/19; replay=cached; timeout=HOLD; timeout replay=HOLD\s*$') {
+                $stdout -notmatch '(?m)^APPCONTAINER ANCHORED PYTHON PASS: standard token; root and files matched; 19/19 fixed tests\s*$') {
               throw 'All confinement criteria were not satisfied'
             }
             $passed = $true
@@ -196,4 +195,4 @@ jobs:
             }
           }
           if (-not $passed -or -not $clean) { throw 'HOLD: standard-token AppContainer proof not complete' }
-          Write-Output 'STANDARD APPCONTAINER PYTHON DIAGNOSTIC: PASS; fixed suite, correlation, replay, timeout and cleanup verified.'
+          Write-Output 'STANDARD APPCONTAINER ANCHORED DIAGNOSTIC: PASS; same held identities and bytes, mutation exclusion and cleanup verified.'
