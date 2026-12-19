@@ -17,7 +17,7 @@ jobs:
         with:
           ref: 8a17e1fc6f2a38bce607994d7333547b91cfccf4
           persist-credentials: false
-      - name: Run exact synthetic offline suites
+      - name: Run single fixed diagnostic and qualify duplicate or interrupted request
         id: diagnostic
         shell: pwsh
         run: |
@@ -28,7 +28,8 @@ jobs:
           }
           Write-Output ("Fixture revision: " + $actualCommit)
           @'
-          import datetime, importlib, io, json, os, pathlib, sys, unittest
+          import datetime, importlib, io, json, os, pathlib, sqlite3, sys, tempfile, unittest
+          from contextlib import closing
 
           root = pathlib.Path.cwd()
           native = root / "tests" / "j2a-native-review"
@@ -93,43 +94,110 @@ jobs:
               ),
           }
 
-          sys.path[:0] = [str(checkpoint), str(native)]
-          initial = pathlib.Path.cwd()
-          all_passed = True
-          passed_counts = {}
-          for folder, name, expected in suites:
-              os.chdir(folder)
-              try:
-                  module = importlib.import_module(name)
-                  if pathlib.Path(module.__file__).resolve() != (folder / (name + ".py")).resolve():
-                      sys.exit("Unexpected test module: " + name)
-                  loader = unittest.TestLoader()
-                  suite = loader.loadTestsFromModule(module)
-                  if loader.errors or len(expected_ids[name]) != expected or not inventory_matches(suite, expected_ids[name]):
-                      sys.exit("Unexpected test inventory: " + name)
-                  result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
-                  ok = result.wasSuccessful() and result.testsRun == expected and not (
-                      result.skipped or result.expectedFailures or result.unexpectedSuccesses
-                  )
-                  print(f"{name}: {'PASS' if ok else 'FAIL'} ({result.testsRun}/{expected} run; "
-                        f"{len(result.skipped)} skipped; {len(result.failures)} failures; "
-                        f"{len(result.errors)} errors)")
-                  passed_counts[name] = result.testsRun if ok else None
-                  all_passed = all_passed and ok
-              finally:
-                  os.chdir(initial)
-          receipt = {
-              "action": "AIMB_OFFLINE_WINDOWS_19",
-              "run_id": os.environ["GITHUB_RUN_ID"],
-              "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "workflow_sha": os.environ["GITHUB_SHA"],
-              "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-              "verdict": "PASS" if all_passed else "FAIL",
-              "counts": passed_counts,
-          }
+          def transact(db, key, event, raw=None):
+              # LAB-only ledger; callable only from this fixed CI fixture.
+              with closing(sqlite3.connect(db, timeout=5, isolation_level=None)) as conn:
+                  conn.execute("BEGIN IMMEDIATE")
+                  row = conn.execute("SELECT state, receipt FROM journal WHERE request_id=?", (key,)).fetchone()
+                  if event == "claim":
+                      if row is None:
+                          conn.execute("INSERT INTO journal VALUES (?, 'ACTIVE', NULL)", (key,))
+                          answer = ("START", None)
+                      else:
+                          answer = row
+                  elif event == "recover" and row == ("ACTIVE", None):
+                      conn.execute("UPDATE journal SET state='HOLD' WHERE request_id=?", (key,))
+                      answer = ("HOLD", None)
+                  elif event == "finish" and row == ("ACTIVE", None) and isinstance(raw, str):
+                      conn.execute("UPDATE journal SET state='COMPLETE', receipt=? WHERE request_id=?", (raw, key))
+                      answer = ("COMPLETE", raw)
+                  else:
+                      answer = ("REFUSED", None)
+                  conn.commit()
+                  return answer
+
+          def require(condition, description):
+              if not condition:
+                  sys.exit("Integrated diagnostic contract failed: " + description)
+              print(description + ": PASS")
+
+          def run_fixed_diagnostic(key):
+              global actual_invocations
+              actual_invocations += 1
+              sys.path[:0] = [str(checkpoint), str(native)]
+              initial = pathlib.Path.cwd()
+              all_passed = True
+              passed_counts = {}
+              for folder, name, expected in suites:
+                  os.chdir(folder)
+                  try:
+                      module = importlib.import_module(name)
+                      if pathlib.Path(module.__file__).resolve() != (folder / (name + ".py")).resolve():
+                          sys.exit("Unexpected test module: " + name)
+                      loader = unittest.TestLoader()
+                      suite = loader.loadTestsFromModule(module)
+                      if loader.errors or len(expected_ids[name]) != expected or not inventory_matches(suite, expected_ids[name]):
+                          sys.exit("Unexpected test inventory: " + name)
+                      result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+                      ok = result.wasSuccessful() and result.testsRun == expected and not (
+                          result.skipped or result.expectedFailures or result.unexpectedSuccesses
+                      )
+                      print(f"{name}: {'PASS' if ok else 'FAIL'} ({result.testsRun}/{expected} run; "
+                            f"{len(result.skipped)} skipped; {len(result.failures)} failures; "
+                            f"{len(result.errors)} errors)")
+                      passed_counts[name] = result.testsRun if ok else None
+                      all_passed = all_passed and ok
+                  finally:
+                      os.chdir(initial)
+              receipt = {
+                  "action": "AIMB_OFFLINE_WINDOWS_19",
+                  "request_id": key,
+                  "run_id": os.environ["GITHUB_RUN_ID"],
+                  "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                  "workflow_sha": os.environ["GITHUB_SHA"],
+                  "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                  "verdict": "PASS" if all_passed else "FAIL",
+                  "counts": passed_counts,
+              }
+              return json.dumps(receipt, separators=(",", ":"))
+
+          def handle(db, key):
+              state, raw = transact(db, key, "claim")
+              if state != "START":
+                  return state, raw
+              return transact(db, key, "finish", run_fixed_diagnostic(key))
+
+          key = "ci-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+          actual_invocations = 0
+          with tempfile.TemporaryDirectory(prefix="aimb-integrated-") as temp:
+              db = pathlib.Path(temp) / "diagnostics.db"
+              with closing(sqlite3.connect(db)) as conn:
+                  conn.execute("""CREATE TABLE journal (
+                      request_id TEXT PRIMARY KEY,
+                      state TEXT NOT NULL CHECK(state IN ('ACTIVE', 'COMPLETE', 'HOLD')),
+                      receipt TEXT,
+                      CHECK((state='COMPLETE' AND receipt IS NOT NULL) OR (state!='COMPLETE' AND receipt IS NULL))
+                  )""")
+                  conn.commit()
+              state, original = handle(db, key)
+              require(state == "COMPLETE" and isinstance(original, str) and actual_invocations == 1,
+                      "New request invokes exact fixture once")
+              require(handle(db, key) == ("COMPLETE", original) and actual_invocations == 1,
+                      "Repeated request after database reopen returns byte-identical receipt without rerun")
+              interrupted = key + "-interruption-fixture"
+              require(transact(db, interrupted, "claim") == ("START", None) and
+                      transact(db, interrupted, "recover") == ("HOLD", None) and
+                      handle(db, interrupted) == ("HOLD", None) and actual_invocations == 1,
+                      "Interrupted state persists on reopen with no duplicate invocation or receipt")
+              require(transact(db, interrupted, "finish", original) == ("REFUSED", None) and
+                      handle(db, interrupted) == ("HOLD", None) and actual_invocations == 1,
+                      "Unproven completion rejected and no false success")
+              receipt = json.loads(original)
+
+          print("Integrated diagnostic request lifecycle: PASS (4/4; actual suite invocations = 1)")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as f:
-              print("receipt=" + json.dumps(receipt, separators=(",", ":")), file=f)
-          sys.exit(0 if all_passed else 1)
+              print("receipt=" + original, file=f)
+          sys.exit(0 if receipt["verdict"] == "PASS" else 1)
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify run-bound fresh diagnostic receipt
@@ -143,7 +211,7 @@ jobs:
 
           action = "AIMB_OFFLINE_WINDOWS_19"
           now = datetime.datetime.now(datetime.timezone.utc)
-          keys = {"action", "run_id", "attempt", "workflow_sha", "created_utc", "verdict", "counts"}
+          keys = {"request_id", "action", "run_id", "attempt", "workflow_sha", "created_utc", "verdict", "counts"}
 
           def read_receipt(raw):
               if not raw or len(raw) > 2048:
@@ -155,6 +223,8 @@ jobs:
               expected = (action, os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], os.environ["GITHUB_SHA"])
               if label != expected:
                   raise ValueError("receipt correlation mismatch")
+              if r["request_id"] != "ci-" + expected[1] + "-" + expected[2]:
+                  raise ValueError("request correlation mismatch")
               created = datetime.datetime.fromisoformat(r["created_utc"])
               if created.utcoffset() != datetime.timedelta(0):
                   raise ValueError("receipt timestamp is not UTC")
@@ -176,6 +246,7 @@ jobs:
               sys.exit("Receipt refused: " + str(e))
 
           for field, incorrect in (
+              ("request_id", "other-request"),
               ("action", "OTHER"),
               ("run_id", "0"),
               ("attempt", "0"),
@@ -187,7 +258,7 @@ jobs:
                   continue
               sys.exit("Receipt gate accepted invalid " + field)
 
-          print("Diagnostic receipt gate: PASS (current receipt accepted, four invalid receipts rejected)")
+          print("Diagnostic receipt gate: PASS (current receipt accepted, five invalid receipts rejected)")
           print("Receipt:", json.dumps(r, separators=(",", ":")))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8", newline="\n") as f:
               print("### AIMB – Windows offline diagnostic", file=f)
@@ -196,96 +267,5 @@ jobs:
               print("Counted tests:", r["counts"], file=f)
               print("Scope: hosted synthetic fixtures only; no connection to a personal PC.", file=f)
           sys.exit(0 if r["verdict"] == "PASS" else 1)
-          '@ | python -I -B -
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Check fixed diagnostic replay and interruption on synthetic state
-        shell: pwsh
-        run: |
-          @'
-          import concurrent.futures as futures
-          import sqlite3
-          import tempfile
-          import threading
-          from pathlib import Path
-          from uuid import uuid4
-
-          def transition(db, key, event="claim", verdict=None):
-              # Synthetic fixed-diagnostic ledger. No executor or external service.
-              conn = sqlite3.connect(db, isolation_level=None, timeout=5)
-              try:
-                  conn.execute("BEGIN IMMEDIATE")
-                  row = conn.execute("SELECT state, verdict FROM receipts WHERE request_id=?", (key,)).fetchone()
-                  if event == "claim":
-                      if row is None:
-                          conn.execute("INSERT INTO receipts VALUES (?, 'RUNNING', NULL)", (key,))
-                          decision = ("START", None)
-                      else:
-                          decision = {"RUNNING": "WAIT", "COMPLETE": "CACHED", "HOLD": "HOLD"}[row[0]], row[1]
-                  elif event == "complete":
-                      if verdict not in ("PASS", "FAIL") or row is None:
-                          raise ValueError("invalid completion")
-                      if row[0] == "COMPLETE" and row[1] == verdict:
-                          decision = ("CACHED", verdict)
-                      elif row[0] != "RUNNING":
-                          raise ValueError("completion needs a current running diagnostic")
-                      else:
-                          conn.execute("UPDATE receipts SET state='COMPLETE', verdict=? WHERE request_id=?", (verdict, key))
-                          decision = ("CACHED", verdict)
-                  elif event == "recover" and row is not None:
-                      if row[0] == "RUNNING":
-                          conn.execute("UPDATE receipts SET state='HOLD' WHERE request_id=?", (key,))
-                          decision = ("HOLD", None)
-                      elif row[0] == "COMPLETE":
-                          decision = ("CACHED", row[1])
-                      else:
-                          decision = ("HOLD", None)
-                  else:
-                      raise ValueError("unsupported state transition")
-                  conn.commit()
-                  return decision
-              finally:
-                  conn.close()
-
-          def check(condition, label):
-              if not condition:
-                  raise RuntimeError("Fixed diagnostic ledger check failed: " + label)
-              print(label + ": PASS")
-
-          with tempfile.TemporaryDirectory(prefix="aimb-fixture-") as temp:
-              db = Path(temp) / "receipt-ledger.db"
-              conn = sqlite3.connect(db)
-              conn.execute("""CREATE TABLE receipts (
-                  request_id TEXT PRIMARY KEY,
-                  state TEXT NOT NULL CHECK(state IN ('RUNNING', 'COMPLETE', 'HOLD')),
-                  verdict TEXT,
-                  CHECK((state='COMPLETE' AND verdict IS NOT NULL AND verdict IN ('PASS','FAIL'))
-                     OR (state!='COMPLETE' AND verdict IS NULL))
-              )""")
-              conn.close()
-              request_id = str(uuid4())
-              start = threading.Barrier(2)
-              def concurrent_claim():
-                  start.wait(timeout=5)
-                  return transition(db, request_id)[0]
-              with futures.ThreadPoolExecutor(max_workers=2) as pool:
-                  jobs = [pool.submit(concurrent_claim) for _ in range(2)]
-                  check(sorted(j.result(timeout=12) for j in jobs) == ["START", "WAIT"], "Concurrent duplicate gives one start")
-              check(transition(db, request_id) == ("WAIT", None), "Pending replay after reopening stays waiting")
-              check(transition(db, request_id, "complete", "PASS") == ("CACHED", "PASS"), "Completed fixed result is recorded")
-              check(transition(db, request_id) == ("CACHED", "PASS") and
-                    transition(db, request_id, "recover") == ("CACHED", "PASS"), "Completed replay returns the same receipt")
-              interrupted = str(uuid4())
-              check(transition(db, interrupted) == ("START", None) and
-                    transition(db, interrupted, "recover") == ("HOLD", None) and
-                    transition(db, interrupted) == ("HOLD", None), "Interrupted request cannot restart automatically")
-              try:
-                  transition(db, interrupted, "complete", "PASS")
-              except ValueError:
-                  check(transition(db, interrupted) == ("HOLD", None), "Unverified completion leaves the interrupted request held")
-              else:
-                  raise RuntimeError("Completion unexpectedly accepted for a held request")
-              independent = str(uuid4())
-              check(transition(db, independent) == ("START", None), "Independent fixed request remains eligible")
-          print("Synthetic fixed diagnostic ledger: PASS (7/7; no real diagnostic executed by this fixture)")
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
