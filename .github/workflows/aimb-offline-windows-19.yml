@@ -1,0 +1,68 @@
+name: AIMB offline Windows 19 tests
+
+on:
+  push:
+    branches: [ci/aimb-offline-windows-19]
+    paths: ['.github/workflows/aimb-offline-windows-19.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8a17e1fc6f2a38bce607994d7333547b91cfccf4
+          persist-credentials: false
+      - name: Run exact synthetic offline suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actualCommit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actualCommit -cne '8a17e1fc6f2a38bce607994d7333547b91cfccf4') {
+            throw 'Unexpected fixture revision'
+          }
+          Write-Output ("Fixture revision: " + $actualCommit)
+          @'
+          import importlib, io, os, pathlib, sys, unittest
+
+          root = pathlib.Path.cwd()
+          native = root / "tests" / "j2a-native-review"
+          checkpoint = root / "tests" / "j2a-checkpoint-review"
+
+          if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or sys.platform != "win32":
+              sys.exit("Hosted Windows runner required")
+
+          suites = (
+              (checkpoint, "test_checkpoint_store", 8),
+              (native, "test_transaction", 11),
+          )
+          sys.path[:0] = [str(checkpoint), str(native)]
+          initial = pathlib.Path.cwd()
+          all_passed = True
+          for folder, name, expected in suites:
+              os.chdir(folder)
+              try:
+                  module = importlib.import_module(name)
+                  if pathlib.Path(module.__file__).resolve() != (folder / (name + ".py")).resolve():
+                      sys.exit("Unexpected test module: " + name)
+                  loader = unittest.TestLoader()
+                  suite = loader.loadTestsFromModule(module)
+                  if loader.errors or suite.countTestCases() != expected:
+                      sys.exit("Unexpected test inventory: " + name)
+                  result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+                  ok = result.wasSuccessful() and result.testsRun == expected and not (
+                      result.skipped or result.expectedFailures or result.unexpectedSuccesses
+                  )
+                  print(f"{name}: {'PASS' if ok else 'FAIL'} ({result.testsRun}/{expected} run; "
+                        f"{len(result.skipped)} skipped; {len(result.failures)} failures; "
+                        f"{len(result.errors)} errors)")
+                  all_passed = all_passed and ok
+              finally:
+                  os.chdir(initial)
+          sys.exit(0 if all_passed else 1)
+          '@ | python -I -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
