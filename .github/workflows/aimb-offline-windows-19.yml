@@ -40,6 +40,58 @@ jobs:
               (checkpoint, "test_checkpoint_store", 8),
               (native, "test_transaction", 11),
           )
+          def test_ids(suite):
+              for item in suite:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from test_ids(item)
+                  else:
+                      yield item.id()
+
+          def inventory_matches(suite, expected):
+              return suite.countTestCases() == len(expected) and tuple(sorted(test_ids(suite))) == tuple(sorted(expected))
+
+          class InventoryProbe(unittest.TestCase):
+              def test_first(self):
+                  pass
+
+              def test_second(self):
+                  pass
+
+          first = InventoryProbe("test_first")
+          second = InventoryProbe("test_second")
+          probe_expected = (first.id(), second.id())
+          if not inventory_matches(unittest.TestSuite((first, second)), probe_expected):
+              sys.exit("Inventory self-check rejected distinct tests")
+          if inventory_matches(unittest.TestSuite((first, first)), probe_expected):
+              sys.exit("Inventory self-check accepted a duplicate")
+          print("Test inventory gate: PASS (exact accepted; same-size duplicate rejected)")
+
+          expected_ids = {
+              "test_checkpoint_store": (
+                  "test_checkpoint_store.CheckpointTests.test_deleted_db",
+                  "test_checkpoint_store.CheckpointTests.test_lock",
+                  "test_checkpoint_store.CheckpointTests.test_no_reset",
+                  "test_checkpoint_store.CheckpointTests.test_nonmonotone",
+                  "test_checkpoint_store.CheckpointTests.test_reopen_disk",
+                  "test_checkpoint_store.CheckpointTests.test_stale_cas",
+                  "test_checkpoint_store.CheckpointTests.test_truncation",
+                  "test_checkpoint_store.CheckpointTests.test_wrong_transaction",
+              ),
+              "test_transaction": (
+                  "test_transaction.Tests.test_collision_before_disable",
+                  "test_transaction.Tests.test_complete",
+                  "test_transaction.Tests.test_identity_drift",
+                  "test_transaction.Tests.test_partial_module",
+                  "test_transaction.Tests.test_partial_script",
+                  "test_transaction.Tests.test_prefix_model",
+                  "test_transaction.Tests.test_replay_apply",
+                  "test_transaction.Tests.test_task_drift",
+                  "test_transaction.Tests.test_torn_journal",
+                  "test_transaction.Tests.test_unattributed_creation_gap",
+                  "test_transaction.Tests.test_unknown_script",
+              ),
+          }
+
           sys.path[:0] = [str(checkpoint), str(native)]
           initial = pathlib.Path.cwd()
           all_passed = True
@@ -51,7 +103,7 @@ jobs:
                       sys.exit("Unexpected test module: " + name)
                   loader = unittest.TestLoader()
                   suite = loader.loadTestsFromModule(module)
-                  if loader.errors or suite.countTestCases() != expected:
+                  if loader.errors or len(expected_ids[name]) != expected or not inventory_matches(suite, expected_ids[name]):
                       sys.exit("Unexpected test inventory: " + name)
                   result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
                   ok = result.wasSuccessful() and result.testsRun == expected and not (
