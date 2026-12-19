@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 1ee5c836a9962a38f91da33ba6e5f2d20af039e5
+          ref: 79aa8f5fdc8f426d7fafe6c8cc6f034a911b1d8d
           persist-credentials: false
       - name: Run fixed Python diagnostic inside standard AppContainer
         shell: pwsh
