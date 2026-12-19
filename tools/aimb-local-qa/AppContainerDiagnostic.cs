@@ -261,7 +261,7 @@ public static class AppContainerDiagnostic {
             string reason=Path.Combine(lab,"approved-report","synthetic-hold.txt");
             if (File.Exists(reason) && new FileInfo(reason).Length<=160) {
                 string note=File.ReadAllText(reason);
-                if (System.Text.RegularExpressions.Regex.IsMatch(note,@"^[A-Za-z ():/]+$"))
+                if (System.Text.RegularExpressions.Regex.IsMatch(note,@"^[A-Za-z0-9 ():= -]+$"))
                     Console.Error.WriteLine("Python fixture HOLD stage: "+note);
             }
             Win32Exception win32=ex as Win32Exception;
