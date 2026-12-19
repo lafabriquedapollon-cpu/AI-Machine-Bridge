@@ -60,13 +60,46 @@ def require(ok):
 
 def main():
     stage = "startup boundary"
+    file_check = None
     try:
         verify_boundary()
-        stage = "candidate and SQLite import"
+        stage = "SQLite memory connection"
         sqlite3.connect(":memory:").close()
+        stage = "candidate import and compile"
         review = runpy.run_path(str(ROOT/"tools"/"aimb-local-qa"/"diagnostic_review.py"))
+        stage = "candidate manifest schema"
         require(review["REVIEW_ONLY"] is True)
-        require(review["verify_fixture"](ROOT) is None)
+        fixture_names = {ROOT / rel: "fixture " + str(i) for i, rel in enumerate(review["FIXTURE_SHA256"], 1)}
+        stage = "exact fixture verification"
+        original = {"lstat": Path.lstat, "stat": Path.stat, "read_bytes": Path.read_bytes}
+        def labelled(call, original_call):
+            def checked(path, *args, **kwargs):
+                nonlocal file_check
+                try:
+                    return original_call(path, *args, **kwargs)
+                except OSError:
+                    if path in fixture_names:
+                        where = fixture_names[path]
+                    elif path == ROOT:
+                        where = "LAB root"
+                    elif path == ROOT.parent:
+                        where = "LAB parent"
+                    elif path in ROOT.parents:
+                        where = "LAB outer ancestor"
+                    elif ROOT in path.parents:
+                        where = "inside LAB"
+                    else:
+                        where = "unrecognised path class"
+                    file_check = call + " " + where
+                    raise
+            return checked
+        try:
+            for call, implementation in original.items():
+                setattr(Path, call, labelled(call, implementation))
+            require(review["verify_fixture"](ROOT) is None)
+        finally:
+            for call, implementation in original.items():
+                setattr(Path, call, implementation)
         stage = "nested fixed diagnostic"
         supervisor = review["_supervise"]
         state = supervisor.__globals__
@@ -101,7 +134,10 @@ def main():
     except Exception as error:
         # Stage and error class only: no personal data, inherited environment, path, or raw traceback.
         with HOLD.open("x",encoding="ascii") as f:
-            f.write(stage + ": " + type(error).__name__)
+            native = getattr(error, "winerror", None)
+            detail = (" " + file_check) if file_check else ""
+            number = (" Win32=" + str(native)) if isinstance(native, int) and 0 <= native <= 65535 else ""
+            f.write(stage + detail + ": " + type(error).__name__ + number)
         return 20
 
 if __name__ == "__main__":
