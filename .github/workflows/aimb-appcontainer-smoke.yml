@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 7d599d25230d68a493ee9e9d804b88346b65220c
+          ref: 65c307f4732b4fd215892d4a712fab4fcd787201
           persist-credentials: false
       - name: Verify fixed AppContainer child isolation on synthetic files
         shell: pwsh
