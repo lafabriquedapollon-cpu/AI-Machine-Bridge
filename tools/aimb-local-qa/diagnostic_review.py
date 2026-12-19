@@ -1,4 +1,5 @@
 """Review-only AIMB local offline diagnostic; no remote or scheduled entry point."""
+import contextlib
 import ctypes
 import datetime as dt
 import hashlib
@@ -7,7 +8,9 @@ import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -147,6 +150,148 @@ def run_fixed(root, out):
             os.chdir(initial)
     return counts
 
+
+def workflow_host():
+    return (sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted")
+
+BOOTSTRAP = ("import runpy,sys; "
+             "runpy.run_path('tools/aimb-local-qa/diagnostic_review.py')"
+             "['_fixed_worker'](sys.argv[1])")
+# The only injected behavior is a fixed, disposable CI timeout fixture.
+CI_DELAY = ("import time; "
+            "print('{\"test_checkpoint_store\":8,\"test_transaction\":11}',flush=True); "
+            "time.sleep(60)")
+COUNTS = {"test_checkpoint_store": 8, "test_transaction": 11}
+LOCAL_LIMIT_SECONDS = 300
+CI_TIMEOUT_SECONDS = 3
+
+def _fixed_worker(mode):
+    script = Path(os.path.abspath(__file__))
+    root = script.parents[2]
+    out = root / "approved-report"
+    safe_path(script, root)
+    safe_path(out, root)
+    if mode == "CI_CLEAN":
+        if not workflow_host():
+            raise ValueError("CI probe is not available here")
+    elif mode == "LOCAL":
+        if REVIEW_ONLY or root.name != LOCKED_ROOT_NAME or not standard_windows_token():
+            raise ValueError("disabled or ineligible fixed worker")
+        read_local_request(out, root)
+    else:
+        raise ValueError("unknown fixed worker mode")
+    verify_fixture(root)
+    print(json.dumps(run_fixed(root, out), separators=(",", ":")))
+
+def ledger_update(db, key, operation, receipt=None):
+    with contextlib.closing(sqlite3.connect(db, isolation_level=None, timeout=5)) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS journal(
+            request TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('ACTIVE','COMPLETE','HOLD')),
+            receipt BLOB, CHECK((state='COMPLETE' AND receipt IS NOT NULL) OR
+                         (state!='COMPLETE' AND receipt IS NULL)))""")
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT state, receipt FROM journal WHERE request=?", (key,)).fetchone()
+        if operation == "claim":
+            if row is None:
+                conn.execute("INSERT INTO journal VALUES (?, 'ACTIVE', NULL)", (key,))
+                answer = ("START", None)
+            else:
+                answer = row
+        elif operation == "hold" and row == ("ACTIVE", None):
+            conn.execute("UPDATE journal SET state='HOLD' WHERE request=?", (key,))
+            answer = ("HOLD", None)
+        elif operation == "finish" and row == ("ACTIVE", None) and isinstance(receipt, bytes):
+            conn.execute("UPDATE journal SET state='COMPLETE', receipt=? WHERE request=?", (receipt, key))
+            answer = ("COMPLETE", receipt)
+        else:
+            raise ValueError("state transition refused")
+        conn.commit()
+        return answer
+
+def _supervise(root, key, mode):
+    # Internal fixed recipes only. No entry point accepts a command or a path.
+    script = Path(os.path.abspath(__file__))
+    out = root / "approved-report"
+    if root != script.parents[2] or script != root.joinpath(*SCRIPT_COMPONENTS):
+        raise ValueError("unexpected recipe root")
+    safe_path(script, root)
+    safe_path(out, root)
+    if not out.is_dir():
+        raise ValueError("approved report directory unavailable")
+    if not isinstance(key, str) or str(uuid.UUID(key, version=4)) != key:
+        raise ValueError("invalid request ID")
+    if mode == "LOCAL":
+        if REVIEW_ONLY or mask_invalid_local(root, out, key):
+            raise ValueError("local candidate not admitted")
+    elif mode not in ("CI_CLEAN", "CI_DELAY") or not workflow_host():
+        raise ValueError("synthetic fixture is not available here")
+    db = out / "diagnostic-ledger.sqlite3"
+    target = out / ("AIMB-REPORT-" + key + ".json")
+    for node in (db, target):
+        if os.path.lexists(node):
+            safe_path(node, root)
+            item = node.lstat()
+            if not stat.S_ISREG(item.st_mode) or item.st_nlink != 1:
+                raise ValueError("invalid local diagnostic file")
+    state, cached = ledger_update(db, key, "claim")
+    if state == "COMPLETE":
+        if not isinstance(cached, bytes) or len(cached) > 8192 or not target.is_file():
+            return "HOLD", None, False
+        if target.stat().st_size != len(cached) or target.read_bytes() != cached:
+            return "HOLD", None, False
+        return "CACHED", cached, False
+    if state != "START":
+        return state, cached, False
+    if os.path.lexists(target):
+        ledger_update(db, key, "hold")
+        return "HOLD", None, False
+
+    payload = [sys.executable, "-I", "-B", "-c", BOOTSTRAP, mode]
+    if mode == "CI_DELAY":
+        payload = [sys.executable, "-I", "-B", "-c", CI_DELAY]
+    try:
+        child = subprocess.Popen(payload, cwd=root, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False)
+    except OSError:
+        ledger_update(db, key, "hold")
+        return "HOLD", None, False
+    try:
+        stdout, stderr = child.communicate(timeout=CI_TIMEOUT_SECONDS if mode == "CI_DELAY" else LOCAL_LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            child.kill()  # This exact child handle; no process names or external process controls.
+            child.communicate(timeout=8)
+        finally:
+            ledger_update(db, key, "hold")
+        return "HOLD", None, True
+    try:
+        result = json.loads(stdout) if len(stdout) <= 256 else None
+        if child.returncode != 0 or stderr or not isinstance(result, dict):
+            raise ValueError("fixture result refused")
+        if set(result) != set(COUNTS) or any(type(v) is not int for v in result.values()) or result != COUNTS:
+            raise ValueError("test counts refused")
+        if mode == "LOCAL" and read_local_request(out, root) != key:
+            raise ValueError("approval expired or changed")
+        receipt = {"action": ACTION, "request_id": key, "fixture": REVISION, "attempt": 1,
+                   "scope": "LOCAL_LAB" if mode == "LOCAL" else "HOSTED_WINDOWS_CI",
+                   "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                   "verdict": "PASS", "counts": result}
+        data = json.dumps(receipt, separators=(",", ":")).encode("utf-8")
+        with target.open("xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        ledger_update(db, key, "finish", data)
+        return "COMPLETE", data, True
+    except (ValueError, TypeError, OSError):
+        ledger_update(db, key, "hold")
+        return "HOLD", None, True
+
+def mask_invalid_local(root, out, key):
+    return (root.name != LOCKED_ROOT_NAME or not standard_windows_token()
+            or read_local_request(out, root) != key)
+
 def main(args):
     if not args:
         print("REVIEW ONLY: no test, no file written.")
@@ -172,27 +317,11 @@ def main(args):
             raise ValueError("approved report directory missing")
         verify_fixture(root)
         key = read_local_request(out, root)
-        # Exclusive marker stays visible if interrupted. No automatic retry.
-        marker = out / ("AIMB-STARTED-" + key)
-        output = out / ("AIMB-REPORT-" + key + ".json")
-        if marker.exists() or output.exists():
-            print("HOLD: existing attempt or report; inspect it without rerunning.")
+        state, content, _ = _supervise(root, key, "LOCAL")
+        if state not in ("COMPLETE", "CACHED") or content is None:
+            print("HOLD: attempt is active or uncertain; do not retry.")
             return 2
-        with marker.open("x", encoding="utf-8", newline="\n") as f:
-            f.write("STARTED\n")
-        counts = run_fixed(root, out)
-        if marker.stat().st_mtime + 300 < dt.datetime.now().timestamp():
-            raise ValueError("late result withheld")
-        receipt = {"action": ACTION, "request_id": key, "fixture": REVISION, "attempt": 1,
-                   "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                   "verdict": "PASS", "counts": counts}
-        content = json.dumps(receipt, separators=(",", ":")).encode("utf-8")
-        fd = output.open("xb")
-        with fd:
-            fd.write(content)
-            fd.flush()
-            os.fsync(fd.fileno())
-        print("PASS " + output.name + " " + hashlib.sha256(content).hexdigest())
+        print(("CACHED" if state == "CACHED" else "PASS") + " AIMB-REPORT-" + key + ".json " + hashlib.sha256(content).hexdigest())
         return 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, ImportError):
         print("HOLD: LAB preflight or completion could not be verified. Do not retry automatically.")
