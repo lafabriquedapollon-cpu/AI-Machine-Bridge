@@ -1,4 +1,4 @@
-name: AIMB local candidate disabled review only
+name: AIMB disabled local candidate integrated Windows review
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 2cd4f5400c718c70da3559d92cc8bc253ac7ba75
+          ref: 48b5e6a13b960c60199411527410c7393b0a25fd
           persist-credentials: false
       - name: Verify candidate refuses to execute and matches fixed fixture
         shell: pwsh
@@ -49,83 +49,50 @@ jobs:
           print("Disabled Windows package: PASS (3/3; no tests or writes by candidate)")
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify bounded stop on fixed synthetic child only
+      - name: Qualify integrated fixed child and receipt in disabled candidate
         shell: pwsh
         run: |
           @'
-          import json, os, subprocess, sys, tempfile, time
+          import datetime as dt, json, os, runpy, shutil, sys, time, uuid
           from pathlib import Path
 
           if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or sys.platform != "win32":
               sys.exit("Hosted Windows required")
+          root = Path.cwd()
+          approved = root / "approved-report"
+          review = runpy.run_path("tools/aimb-local-qa/diagnostic_review.py")
+          assert review["REVIEW_ONLY"] is True
+          assert review["LOCAL_LIMIT_SECONDS"] == 300 and review["CI_TIMEOUT_SECONDS"] == 3
+          approved.mkdir(exist_ok=False)
+          try:
+              key = str(uuid.uuid4())
+              status, receipt, started = review["_supervise"](root, key, "CI_CLEAN")
+              assert status == "COMPLETE" and started is True and receipt is not None
+              saved = approved / ("AIMB-REPORT-" + key + ".json")
+              assert saved.read_bytes() == receipt
+              data = json.loads(receipt)
+              assert data["request_id"] == key and data["action"] == review["ACTION"]
+              assert data["fixture"] == review["REVISION"] and data["scope"] == "HOSTED_WINDOWS_CI"
+              assert data["attempt"] == 1 and data["verdict"] == "PASS"
+              assert data["counts"] == {"test_checkpoint_store": 8, "test_transaction": 11}
+              assert 0 <= (dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(data["created_utc"])).total_seconds() < 30
+              print("Fixed suite: PASS 19/19 (8+11; no skips), fresh correlated receipt stored")
 
-          DESIGN_LIMIT_SECONDS = 300
-          CI_FAST_LIMIT_SECONDS = 3
-          # All executable text is constant, synthetic, and job-local. It never starts grandchildren.
-          CHILD = {
-              "clean": 'print("READY", flush=True); print("PASS", flush=True)',
-              "delayed": 'import time; print("READY", flush=True); print("PASS", flush=True); time.sleep(60)',
-          }
-          started = 0
-          timeout_evidence = None
+              assert review["_supervise"](root, key, "CI_CLEAN") == ("CACHED", receipt, False)
+              print("Completed request replay: same bytes, no second child")
 
-          def attempt(case, directory):
-              global started, timeout_evidence
-              # No external argv, path, executable, duration or code input.
-              if case not in CHILD:
-                  raise RuntimeError("unexpected synthetic case")
-              marker = directory / (case + ".started")
-              receipt = directory / (case + ".json")
-              try:
-                  with marker.open("x", encoding="ascii") as m:
-                      m.write("started")
-              except FileExistsError:
-                  if receipt.exists():
-                      return ("CACHED", receipt.read_bytes())
-                  return ("HOLD", None)
+              timed = str(uuid.uuid4())
+              t = time.monotonic()
+              assert review["_supervise"](root, timed, "CI_DELAY") == ("HOLD", None, True)
+              assert 2.9 <= time.monotonic()-t < 12
+              assert not (approved / ("AIMB-REPORT-" + timed + ".json")).exists()
+              print("Accelerated child timeout (3s): HOLD, no PASS report")
 
-              proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", CHILD[case]],
-                                      cwd=directory, stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                      shell=False)
-              started += 1
-              deadline = CI_FAST_LIMIT_SECONDS if case == "delayed" else 10
-              t0 = time.monotonic()
-              try:
-                  out, err = proc.communicate(timeout=deadline)
-              except subprocess.TimeoutExpired:
-                  proc.kill()
-                  out, err = proc.communicate(timeout=8)
-                  timeout_evidence = (proc.returncode, out.splitlines(), time.monotonic() - t0)
-                  return ("HOLD", None)
+              assert review["_supervise"](root, timed, "CI_DELAY") == ("HOLD", None, False)
+              print("Interrupted request replay: HOLD, no second child")
+              print("Integrated disabled candidate: PASS (4/4; hosted 3s fixture, 300s local limit not exercised)")
+          finally:
+              shutil.rmtree(approved)
 
-              if proc.returncode != 0 or err or out.splitlines() != [b"READY", b"PASS"]:
-                  return ("HOLD", None)
-              result = json.dumps({"fixture": case, "verdict": "PASS", "actual_child_exit": 0}, sort_keys=True).encode("ascii")
-              with receipt.open("xb") as f:
-                  f.write(result)
-              return ("PASS", result)
-
-          def verify(condition, name):
-              if not condition:
-                  sys.exit("Fixed child stop check failed: " + name)
-              print(name + ": PASS")
-
-          with tempfile.TemporaryDirectory(prefix="aimb-fixed-stop-") as scratch:
-              root = Path(scratch)
-              state, receipt = attempt("clean", root)
-              verify(state == "PASS" and json.loads(receipt)["actual_child_exit"] == 0 and started == 1,
-                     "Clean synthetic child exited before PASS was recorded")
-              verify(attempt("clean", root) == ("CACHED", receipt) and started == 1,
-                     "Repeated successful request did not relaunch the child")
-              verify(attempt("delayed", root) == ("HOLD", None) and started == 2,
-                     "Timed-out synthetic child returns HOLD")
-              exit_code, buffered_output, elapsed = timeout_evidence
-              verify(exit_code is not None and exit_code != 0 and buffered_output == [b"READY", b"PASS"]
-                     and CI_FAST_LIMIT_SECONDS-0.1 <= elapsed < 12 and not (root/"delayed.json").exists(),
-                     "Only the synthetic child was terminated; provisional output did not become a receipt")
-              verify(attempt("delayed", root) == ("HOLD", None) and started == 2,
-                     "Held request remained HOLD without a second child")
-          print(f"Fixed child stop: PASS (5/5); CI timeout {CI_FAST_LIMIT_SECONDS}s; design limit {DESIGN_LIMIT_SECONDS}s not elapsed")
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
