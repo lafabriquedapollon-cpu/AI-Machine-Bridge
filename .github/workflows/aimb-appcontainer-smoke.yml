@@ -1,4 +1,4 @@
-name: AIMB hosted AppContainer boundary smoke
+name: AIMB hosted AppContainer standard-token proof
 
 on:
   push:
@@ -17,22 +17,154 @@ jobs:
         with:
           ref: d6448cfd743be46b63d5789d5555efa75c5cd321
           persist-credentials: false
-      - name: Verify fixed AppContainer child isolation on synthetic files
+      - name: Run exact isolation probe under temporary standard CI identity
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows required' }
-          $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'HOLD: inbox Windows compiler unavailable' }
-          $build = Join-Path $env:RUNNER_TEMP ('aimb-cs-'+[guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $build -ErrorAction Stop | Out-Null
-          $exe = Join-Path $build 'AppContainerSmoke.exe'
-          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerSmoke.cs').ProviderPath
-          try {
-            & $compiler /nologo /target:exe /platform:x64 "/out:$exe" $source
-            if ($LASTEXITCODE -ne 0) { throw 'Hosted fixture compilation failed' }
-            & $exe
-            if ($LASTEXITCODE -ne 0) { throw 'AppContainer boundary not proved' }
-          } finally {
-            Remove-Item -LiteralPath $build -Recurse -Force
+          Import-Module Microsoft.PowerShell.LocalAccounts -ErrorAction Stop
+
+          function Grant-Synthetic($path, $sid, $rights, [bool] $inherit) {
+            $acl = Get-Acl -LiteralPath $path
+            $flags = [Security.AccessControl.InheritanceFlags]::None
+            if ($inherit) { $flags = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit' }
+            $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,
+              [Security.AccessControl.FileSystemRights]$rights, $flags,
+              [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule)
+            Set-Acl -LiteralPath $path -AclObject $acl
           }
+
+          $name = 'AimbCi' + ([guid]::NewGuid().ToString('N').Substring(0,12))
+          $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+          $build = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)) ('aimb-ci-' + [guid]::NewGuid().ToString('N'))
+          $scratch = Join-Path $build 'scratch'
+          $exe = Join-Path $build 'AppContainerSmoke.exe'
+          $compiler = Join-Path $system 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $source = (Resolve-Path -LiteralPath '.\tools\aimb-local-qa\AppContainerSmoke.cs').ProviderPath
+          $holder = $null
+          $secret = $null
+          $account = $null
+          $accountSid = $null
+          $createdDir = $false
+          $clean = $true
+          $passed = $false
+          $phase = 'fixture setup'
+          try {
+            New-Item -ItemType Directory -Path $build | Out-Null
+            $createdDir = $true
+            New-Item -ItemType Directory -Path $scratch | Out-Null
+            & $compiler /nologo /target:exe /platform:x64 "/out:$exe" $source
+            if ($LASTEXITCODE -ne 0) { throw 'Fixture compiler failed' }
+            Write-Output 'Exact AppContainer probe compiled.'
+
+            $phase = 'temporary standard identity setup'
+            $secret = [Security.SecureString]::new()
+            foreach ($element in 'Aa!1'.ToCharArray()) { $secret.AppendChar($element) }
+            $alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'
+            $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(36)
+            try { foreach ($element in $bytes) { $secret.AppendChar($alphabet[$element -band 63]) } }
+            finally { [Array]::Clear($bytes,0,$bytes.Length) }
+            $secret.MakeReadOnly()
+            $account = New-LocalUser -Name $name -Password $secret -Description 'Disposable AIMB CI synthetic identity'
+            $accountSid = $account.SID
+            $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+            $found = @(Get-LocalGroupMember -SID $users | Where-Object SID -eq $accountSid)
+            if ($found.Count -eq 0) { Add-LocalGroupMember -SID $users -Member $account }
+            $groups = @(Get-LocalGroup | ForEach-Object {
+              if (@(Get-LocalGroupMember -SID $_.SID | Where-Object SID -eq $accountSid).Count -gt 0) { $_.SID.Value }
+            })
+            if ($groups.Count -ne 1 -or $groups[0] -ne $users.Value) { throw 'Expected only built-in standard Users membership' }
+            Write-Output 'Temporary CI identity: built-in standard Users only.'
+
+            Grant-Synthetic $build $accountSid 'ReadAndExecute' $false
+            Grant-Synthetic $exe $accountSid 'ReadAndExecute' $false
+            Grant-Synthetic $scratch $accountSid 'Modify' $true
+            $phase = 'standard-token fixed probe launch'
+            $cfg = [Diagnostics.ProcessStartInfo]::new()
+            $cfg.FileName = $exe
+            $cfg.WorkingDirectory = $scratch
+            $cfg.UseShellExecute = $false
+            $cfg.CreateNoWindow = $true
+            $cfg.UserName = $name
+            $cfg.Domain = '.'
+            $cfg.Password = $secret
+            $cfg.LoadUserProfile = $true
+            $cfg.RedirectStandardOutput = $true
+            $cfg.RedirectStandardError = $true
+            $cfg.Environment.Clear()
+            $cfg.Environment['SystemRoot'] = $system
+            $cfg.Environment['WINDIR'] = $system
+            $cfg.Environment['TEMP'] = $scratch
+            $cfg.Environment['TMP'] = $scratch
+            $cfg.Environment['GITHUB_ACTIONS'] = 'true'
+            $cfg.Environment['RUNNER_ENVIRONMENT'] = 'github-hosted'
+            $holder = [Diagnostics.Process]::Start($cfg)
+            $cfg.Password = $null
+            if ($null -eq $holder) { throw 'No standard-token process handle' }
+            $out = $holder.StandardOutput.ReadToEndAsync()
+            $err = $holder.StandardError.ReadToEndAsync()
+            if (-not $holder.WaitForExit(30000)) {
+              $holder.Kill()
+              [void]$holder.WaitForExit(5000)
+              throw 'Fixed standard-token probe timed out'
+            }
+            $phase = 'standard-token boundary proof'
+            $stdout = $out.GetAwaiter().GetResult()
+            $stderr = $err.GetAwaiter().GetResult()
+            $stdout.TrimEnd() | Write-Output
+            if (-not [string]::IsNullOrWhiteSpace($stderr)) { $stderr.TrimEnd() | Write-Output }
+            if ($holder.ExitCode -ne 0 -or $stdout -notmatch '(?m)^Parent TokenIsElevated=0\s*$' -or
+                $stdout -notmatch '(?m)^Temporary AppContainer profile removed\.\s*$' -or
+                $stdout -notmatch '(?m)^AppContainer CI: PASS: actual child token verified non-elevated; allowed fixture read; sibling access denied; profile and fixtures removed\.') {
+              throw 'All confinement criteria were not satisfied'
+            }
+            $passed = $true
+          } catch {
+            $native = $_.Exception
+            while ($null -ne $native.InnerException) { $native = $native.InnerException }
+            $nativeCode = if ($native -is [ComponentModel.Win32Exception]) { '; Win32=' + $native.NativeErrorCode } else { '' }
+            Write-Output ('HOLD: ' + $phase + '; ' + $native.GetType().Name + $nativeCode)
+          } finally {
+            if ($null -ne $holder) { $holder.Dispose() }
+            if ($null -ne $secret) { $secret.Dispose() }
+            if ($null -ne $accountSid) {
+              try {
+                $filter = "SID = '$($accountSid.Value)'"
+                for ($i=0; $i -lt 10; $i++) {
+                  $profile = Get-CimInstance -ClassName Win32_UserProfile -Filter $filter
+                  if ($null -eq $profile -or -not $profile.Loaded) { break }
+                  Start-Sleep -Milliseconds 250
+                }
+                if ($null -ne $profile) {
+                  if ($profile.Loaded -or $profile.Special) { throw 'Temporary profile could not be removed safely' }
+                  Remove-CimInstance -InputObject $profile
+                }
+                if ($null -ne (Get-CimInstance -ClassName Win32_UserProfile -Filter $filter)) { throw 'Temporary profile still exists' }
+                Write-Output 'Temporary local profile absent after cleanup.'
+              } catch {
+                $clean = $false
+                Write-Output 'HOLD: temporary local profile cleanup not proved.'
+              }
+              try {
+                Remove-LocalUser -SID $accountSid
+                if ($null -ne (Get-LocalUser -SID $accountSid -ErrorAction SilentlyContinue)) { throw 'Temporary local identity still exists' }
+                Write-Output 'Temporary local identity removed.'
+              } catch {
+                $clean = $false
+                Write-Output 'HOLD: temporary local identity cleanup not proved.'
+              }
+            }
+            if ($createdDir) {
+              try {
+                Remove-Item -LiteralPath $build -Recurse -Force
+                if (Test-Path -LiteralPath $build) { throw 'Temporary CI work folder still exists' }
+                Write-Output 'Temporary synthetic work folder removed.'
+              } catch {
+                $clean = $false
+                Write-Output 'HOLD: temporary synthetic folder cleanup not proved.'
+              }
+            }
+          }
+          if (-not $passed -or -not $clean) { throw 'HOLD: standard-token AppContainer proof not complete' }
+          Write-Output 'STANDARD APPCONTAINER ISOLATION: PASS; parent and child non-elevated, synthetic boundary and cleanup verified.'
