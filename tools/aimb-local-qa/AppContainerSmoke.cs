@@ -12,6 +12,7 @@ public static class AppContainerSmoke {
     const string OutsideText = "AIMB CI SIBLING ONLY";
     const uint SecurityCapabilitiesAttribute = 0x00020009;
     const uint ExtendedStartupInfoPresent = 0x00080000;
+    const uint UnicodeEnvironment = 0x00000400;
     const uint CreateNoWindow = 0x08000000;
     const uint WaitObject0 = 0;
     const uint WaitTimeout = 258;
@@ -110,7 +111,7 @@ public static class AppContainerSmoke {
     }
 
     static void RunChild(string lab,string child,IntPtr sid) {
-        IntPtr list=IntPtr.Zero, caps=IntPtr.Zero, size=IntPtr.Zero;
+        IntPtr list=IntPtr.Zero, caps=IntPtr.Zero, size=IntPtr.Zero, environment=IntPtr.Zero;
         bool listReady=false;
         ProcessInfo proc=new ProcessInfo();
         try {
@@ -129,8 +130,11 @@ public static class AppContainerSmoke {
             info.startupInfo.cb=Marshal.SizeOf(typeof(StartupInfoEx));
             info.attr=list;
             StringBuilder cmd=new StringBuilder("\""+child+"\" --probe");
-            Demand(CreateProcess(child,cmd,IntPtr.Zero,IntPtr.Zero,false,ExtendedStartupInfoPresent|CreateNoWindow,
-                                 IntPtr.Zero,lab,ref info,out proc),"fixed child launch");
+            string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            environment=Marshal.StringToHGlobalUni("SystemRoot="+windows+"\0TEMP="+lab+"\0TMP="+lab+"\0WINDIR="+windows+"\0");
+            Demand(CreateProcess(child,cmd,IntPtr.Zero,IntPtr.Zero,false,
+                                 ExtendedStartupInfoPresent|CreateNoWindow|UnicodeEnvironment,
+                                 environment,lab,ref info,out proc),"fixed child launch");
             uint waited=WaitForSingleObject(proc.process,10000);
             if (waited==WaitTimeout) {
                 Demand(TerminateProcess(proc.process,40),"fixed child stop");
@@ -152,6 +156,7 @@ public static class AppContainerSmoke {
             if (listReady) DeleteProcThreadAttributeList(list);
             if (list!=IntPtr.Zero) Marshal.FreeHGlobal(list);
             if (caps!=IntPtr.Zero) Marshal.FreeHGlobal(caps);
+            if (environment!=IntPtr.Zero) Marshal.FreeHGlobal(environment);
         }
     }
 
