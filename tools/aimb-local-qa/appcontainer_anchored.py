@@ -115,6 +115,61 @@ def held(k, stack, relative, is_directory):
     read = stack.enter_context(os.fdopen(fd, "rb"))
     return proof, read
 
+class PhaseResult(unittest.TextTestResult):
+    """Same unittest result, plus a tiny allowlisted traceback classification."""
+    phases = {"_callSetUp": "setup", "_callTestMethod": "body",
+              "_callTearDown": "teardown", "_callCleanup": "cleanup"}
+    known = {
+        ("test_checkpoint_store.py", "setUp"): "fixture setup",
+        ("checkpoint_store.py", "provision_fixture"): "database provision",
+        ("checkpoint_store.py", "connect"): "database connect",
+        ("checkpoint_store.py", "_regular"): "database verify",
+        ("review_guards.py", "__init__"): "journal setup",
+        ("tempfile.py", "mkdtemp"): "temporary directory create",
+        ("tempfile.py", "cleanup"): "temporary directory cleanup",
+        ("tempfile.py", "_rmtree"): "temporary tree cleanup",
+        ("tempfile.py", "_resetperms"): "temporary cleanup access reset",
+        ("tempfile.py", "_dont_follow_symlinks"): "temporary cleanup safe chmod",
+        ("shutil.py", "rmtree"): "tree remove",
+        ("shutil.py", "_rmtree_unsafe"): "tree remove",
+        ("shutil.py", "_rmtree_safe_fd"): "tree remove",
+        ("pathlib.py", "open"): "file open",
+        ("pathlib.py", "lstat"): "file metadata",
+        ("pathlib.py", "resolve"): "path resolve",
+    }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.safe_errors = []
+
+    def observe(self, info):
+        exception, error, trace = info
+        safe_name = exception.__name__
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,31}", safe_name) is None:
+            safe_name = "OtherError"
+        phase = "unknown"
+        frames = []
+        while trace is not None:
+            code = trace.tb_frame.f_code
+            base = Path(code.co_filename).name
+            if base == "case.py" and code.co_name in self.phases:
+                phase = self.phases[code.co_name]
+            label = self.known.get((base, code.co_name))
+            if label:
+                frames.append(label + " line=" + str(trace.tb_lineno))
+            trace = trace.tb_next
+        e = " ".join(key + "=" + str(value) for key in ("errno", "winerror")
+                     if isinstance((value := getattr(error, key, None)), int) and 0 <= value <=65535)
+        self.safe_errors.append((phase, safe_name + " " + e + " " + " ".join(frames[-2:])))
+
+    def addError(self, test, info):
+        self.observe(info)
+        super().addError(test, info)
+
+    def addFailure(self, test, info):
+        self.observe(info)
+        super().addFailure(test, info)
+
 def main():
     stage = "AppContainer standard token"
     try:
@@ -166,7 +221,7 @@ def main():
                          " loaded=" + str(len(ids)) + " loader errors=" + str(len(loader.errors)))
                 if loader.errors or ids!=expected_ids[name]:
                     raise RuntimeError("unexpected inventory")
-                result=unittest.TextTestRunner(stream=io.StringIO(),verbosity=0).run(suite)
+                result=unittest.TextTestRunner(stream=io.StringIO(),verbosity=0,resultclass=PhaseResult).run(suite)
                 if not result.wasSuccessful() or result.testsRun!=len(ids) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
                     cases = result.errors + result.failures + result.expectedFailures
                     exception = "unclassified"
@@ -184,6 +239,15 @@ def main():
                     stage = (suite_label + " execution loaded=" + str(len(ids)) + " run=" + str(result.testsRun) +
                              " errors=" + str(len(result.errors)) + " failures=" + str(len(result.failures)) +
                              " skipped=" + str(len(result.skipped)) + " first=" + exception + win32)
+                    phase_totals = {key: sum(1 for phase,_ in result.safe_errors if phase==key)
+                                    for key in ("setup","body","teardown","cleanup","unknown")}
+                    info = [stage, "Phase counts " + " ".join(k+"="+str(v) for k,v in phase_totals.items())]
+                    for phase in phase_totals:
+                        first = next((message for recorded,message in result.safe_errors if recorded==phase),None)
+                        if first:
+                            info.append("First " + phase + " " + first.strip())
+                    with (OUT/"synthetic-phases.txt").open("x",encoding="ascii") as diag:
+                        diag.write("\n".join(info)+"\n")
                     raise RuntimeError("fixed suite did not pass")
             stage = "approve synthetic proof"
             with (OUT/"synthetic-proof.txt").open("x",encoding="ascii") as out:
