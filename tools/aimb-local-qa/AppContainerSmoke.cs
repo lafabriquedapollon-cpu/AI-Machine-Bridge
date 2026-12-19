@@ -131,7 +131,15 @@ public static class AppContainerSmoke {
             info.attr=list;
             StringBuilder cmd=new StringBuilder("\""+child+"\" --probe");
             string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            environment=Marshal.StringToHGlobalUni("SystemRoot="+windows+"\0TEMP="+lab+"\0TMP="+lab+"\0WINDIR="+windows+"\0");
+            string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (String.IsNullOrEmpty(local) || String.IsNullOrEmpty(profile) ||
+                !Directory.Exists(local) ||
+                !String.Equals(Path.GetFullPath(local),Path.GetFullPath(Path.Combine(profile,"AppData","Local")),
+                               StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("disposable runner LocalAppData not verified");
+            environment=Marshal.StringToHGlobalUni("LOCALAPPDATA="+local+"\0SystemRoot="+windows+
+                           "\0TEMP="+lab+"\0TMP="+lab+"\0WINDIR="+windows+"\0");
             Demand(CreateProcess(child,cmd,IntPtr.Zero,IntPtr.Zero,false,
                                  ExtendedStartupInfoPresent|CreateNoWindow|UnicodeEnvironment,
                                  environment,lab,ref info,out proc),"fixed child launch");
