@@ -161,10 +161,29 @@ def main():
                 loader=unittest.TestLoader()
                 suite=loader.loadTestsFromModule(sys.modules[name])
                 ids=tuple(sorted(t.id() for group in suite for t in group))
+                suite_label = "checkpoint" if name == "test_checkpoint_store" else "transaction"
+                stage = (suite_label + " inventory expected=" + str(len(expected_ids[name])) +
+                         " loaded=" + str(len(ids)) + " loader errors=" + str(len(loader.errors)))
                 if loader.errors or ids!=expected_ids[name]:
                     raise RuntimeError("unexpected inventory")
                 result=unittest.TextTestRunner(stream=io.StringIO(),verbosity=0).run(suite)
                 if not result.wasSuccessful() or result.testsRun!=len(ids) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+                    cases = result.errors + result.failures + result.expectedFailures
+                    exception = "unclassified"
+                    win32 = ""
+                    if cases:
+                        trace = cases[0][1]
+                        names = re.findall(r"(?m)^([A-Za-z][A-Za-z0-9_.]{0,63}):", trace)
+                        if names:
+                            short = names[-1].split(".")[-1]
+                            if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", short):
+                                exception = short
+                        native = re.findall(r"\[WinError ([0-9]{1,5})\]", trace)
+                        if native:
+                            win32 = " Win32=" + native[-1]
+                    stage = (suite_label + " execution loaded=" + str(len(ids)) + " run=" + str(result.testsRun) +
+                             " errors=" + str(len(result.errors)) + " failures=" + str(len(result.failures)) +
+                             " skipped=" + str(len(result.skipped)) + " first=" + exception + win32)
                     raise RuntimeError("fixed suite did not pass")
             stage = "approve synthetic proof"
             with (OUT/"synthetic-proof.txt").open("x",encoding="ascii") as out:
