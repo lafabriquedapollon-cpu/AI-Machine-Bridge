@@ -177,19 +177,20 @@ public static class AppContainerSmoke {
         }
     }
 
-    static void ObserveParent() {
+    static bool ObserveParent() {
         IntPtr token;
         if (!OpenProcessToken(GetCurrentProcess(),TokenQuery,out token)) {
             Console.WriteLine("Parent token open failed, Win32="+Marshal.GetLastWin32Error());
-            return;
+            return false;
         }
         try {
             uint elevated, needed;
             if (!GetTokenInformation(token,TokenElevation,out elevated,4,out needed)) {
                 Console.WriteLine("Parent TokenElevation API failed, Win32="+Marshal.GetLastWin32Error());
-                return;
+                return false;
             }
             Console.WriteLine("Parent TokenIsElevated="+elevated);
+            return elevated<=1;
         } finally { CloseHandle(token); }
     }
 
@@ -203,7 +204,7 @@ public static class AppContainerSmoke {
         IntPtr sid=IntPtr.Zero;
         bool created=false, ok=false, cleaned=true;
         try {
-            ObserveParent();
+            bool parentObserved=ObserveParent();
             Directory.CreateDirectory(lab);
             File.Copy(Process.GetCurrentProcess().MainModule.FileName,child);
             string allowed=Path.Combine(lab,"allowed-fixture.txt");
@@ -226,6 +227,7 @@ public static class AppContainerSmoke {
             GrantRead(child,scope,false,FileSystemRights.ReadAndExecute);
             GrantRead(allowed,scope,false,FileSystemRights.Read);
             RunChild(lab,child,sid);
+            if (!parentObserved) throw new InvalidOperationException("parent token state not proved");
             ok=true;
         } catch (Exception ex) {
             Win32Exception win32=ex as Win32Exception;
