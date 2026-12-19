@@ -84,7 +84,10 @@ public static class AppContainerSmoke {
         if (!OpenProcessToken(GetCurrentProcess(),TokenQuery,out token)) return 21;
         try {
             if (!GetTokenInformation(token,TokenIsAppContainer,out scope,4,out needed) || scope!=1) return 22;
-            if (!GetTokenInformation(token,TokenElevation,out elevated,4,out needed) || elevated!=0) return 23;
+            if (!GetTokenInformation(token,TokenElevation,out elevated,4,out needed))
+                return 1000+Marshal.GetLastWin32Error();
+            if (elevated==1) return 23;
+            if (elevated!=0) return 28;
         } finally { CloseHandle(token); }
         string lab=AppDomain.CurrentDomain.BaseDirectory;
         try {
@@ -153,6 +156,12 @@ public static class AppContainerSmoke {
             Demand(waited==WaitObject0,"fixed child wait");
             uint exit;
             Demand(GetExitCodeProcess(proc.process,out exit),"fixed child exit");
+            if (exit==23)
+                throw new InvalidOperationException("fixed child AppContainer confirmed; TokenIsElevated=1");
+            if (exit==28)
+                throw new InvalidOperationException("fixed child AppContainer confirmed; TokenIsElevated returned an unexpected value");
+            if (exit>=1000 && exit<=66000)
+                throw new InvalidOperationException("fixed child AppContainer confirmed; TokenElevation API failed, Win32="+(exit-1000));
             if (exit!=0) throw new InvalidOperationException("fixed child exit "+exit);
         } finally {
             if (proc.process!=IntPtr.Zero && WaitForSingleObject(proc.process,0)==WaitTimeout) {
@@ -168,6 +177,22 @@ public static class AppContainerSmoke {
         }
     }
 
+    static void ObserveParent() {
+        IntPtr token;
+        if (!OpenProcessToken(GetCurrentProcess(),TokenQuery,out token)) {
+            Console.WriteLine("Parent token open failed, Win32="+Marshal.GetLastWin32Error());
+            return;
+        }
+        try {
+            uint elevated, needed;
+            if (!GetTokenInformation(token,TokenElevation,out elevated,4,out needed)) {
+                Console.WriteLine("Parent TokenElevation API failed, Win32="+Marshal.GetLastWin32Error());
+                return;
+            }
+            Console.WriteLine("Parent TokenIsElevated="+elevated);
+        } finally { CloseHandle(token); }
+    }
+
     static int Stage() {
         string unique=Guid.NewGuid().ToString("N");
         string baseDir=Path.Combine(Path.GetTempPath(),"aimb-appcontainer-"+unique);
@@ -178,6 +203,7 @@ public static class AppContainerSmoke {
         IntPtr sid=IntPtr.Zero;
         bool created=false, ok=false, cleaned=true;
         try {
+            ObserveParent();
             Directory.CreateDirectory(lab);
             File.Copy(Process.GetCurrentProcess().MainModule.FileName,child);
             string allowed=Path.Combine(lab,"allowed-fixture.txt");
