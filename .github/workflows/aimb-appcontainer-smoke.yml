@@ -1,0 +1,37 @@
+name: AIMB hosted AppContainer boundary smoke
+
+on:
+  push:
+    branches: [ci/aimb-offline-windows-19]
+    paths: ['.github/workflows/aimb-appcontainer-smoke.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-isolation:
+    runs-on: windows-2025
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8b3395c69b44e3aa8c35f7620c686dff3b6e1b95
+          persist-credentials: false
+      - name: Verify fixed AppContainer child isolation on synthetic files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows required' }
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'HOLD: inbox Windows compiler unavailable' }
+          $build = Join-Path $env:RUNNER_TEMP ('aimb-cs-'+[guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $build -ErrorAction Stop | Out-Null
+          $exe = Join-Path $build 'AppContainerSmoke.exe'
+          try {
+            & $compiler /nologo /target:exe /platform:x64 "/out:$exe" 'tools/aimb-local-qa/AppContainerSmoke.cs'
+            if ($LASTEXITCODE -ne 0) { throw 'Hosted fixture compilation failed' }
+            & $exe
+            if ($LASTEXITCODE -ne 0) { throw 'AppContainer boundary not proved' }
+          } finally {
+            Remove-Item -LiteralPath $build -Recurse -Force
+          }
