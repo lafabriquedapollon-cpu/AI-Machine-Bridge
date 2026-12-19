@@ -18,6 +18,7 @@ jobs:
           ref: 8a17e1fc6f2a38bce607994d7333547b91cfccf4
           persist-credentials: false
       - name: Run exact synthetic offline suites
+        id: diagnostic
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -27,7 +28,7 @@ jobs:
           }
           Write-Output ("Fixture revision: " + $actualCommit)
           @'
-          import importlib, io, os, pathlib, sys, unittest
+          import datetime, importlib, io, json, os, pathlib, sys, unittest
 
           root = pathlib.Path.cwd()
           native = root / "tests" / "j2a-native-review"
@@ -95,6 +96,7 @@ jobs:
           sys.path[:0] = [str(checkpoint), str(native)]
           initial = pathlib.Path.cwd()
           all_passed = True
+          passed_counts = {}
           for folder, name, expected in suites:
               os.chdir(folder)
               try:
@@ -112,9 +114,87 @@ jobs:
                   print(f"{name}: {'PASS' if ok else 'FAIL'} ({result.testsRun}/{expected} run; "
                         f"{len(result.skipped)} skipped; {len(result.failures)} failures; "
                         f"{len(result.errors)} errors)")
+                  passed_counts[name] = result.testsRun if ok else None
                   all_passed = all_passed and ok
               finally:
                   os.chdir(initial)
+          receipt = {
+              "action": "AIMB_OFFLINE_WINDOWS_19",
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "verdict": "PASS" if all_passed else "FAIL",
+              "counts": passed_counts,
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as f:
+              print("receipt=" + json.dumps(receipt, separators=(",", ":")), file=f)
           sys.exit(0 if all_passed else 1)
+          '@ | python -I -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify run-bound fresh diagnostic receipt
+        if: ${{ !cancelled() }}
+        env:
+          AIMB_RECEIPT: ${{ steps.diagnostic.outputs.receipt }}
+        shell: pwsh
+        run: |
+          @'
+          import datetime, json, os, sys
+
+          action = "AIMB_OFFLINE_WINDOWS_19"
+          now = datetime.datetime.now(datetime.timezone.utc)
+          keys = {"action", "run_id", "attempt", "workflow_sha", "created_utc", "verdict", "counts"}
+
+          def read_receipt(raw):
+              if not raw or len(raw) > 2048:
+                  raise ValueError("receipt missing or too large")
+              r = json.loads(raw)
+              if not isinstance(r, dict) or set(r) != keys:
+                  raise ValueError("receipt schema mismatch")
+              label = (r["action"], r["run_id"], r["attempt"], r["workflow_sha"])
+              expected = (action, os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], os.environ["GITHUB_SHA"])
+              if label != expected:
+                  raise ValueError("receipt correlation mismatch")
+              created = datetime.datetime.fromisoformat(r["created_utc"])
+              if created.utcoffset() != datetime.timedelta(0):
+                  raise ValueError("receipt timestamp is not UTC")
+              if not -5 <= (now-created).total_seconds() <= 300:
+                  raise ValueError("receipt outside the freshness window")
+              expected_counts = {"test_checkpoint_store": 8, "test_transaction": 11}
+              counts = r["counts"]
+              if not isinstance(counts, dict) or set(counts) != set(expected_counts):
+                  raise ValueError("invalid test counts")
+              if any(v is not None and (type(v) is not int or v != expected_counts[k]) for k,v in counts.items()):
+                  raise ValueError("invalid test counts")
+              if r["verdict"] != ("PASS" if counts == expected_counts else "FAIL"):
+                  raise ValueError("verdict does not match test counts")
+              return r
+
+          try:
+              r = read_receipt(os.environ.get("AIMB_RECEIPT", ""))
+          except (ValueError, TypeError, OverflowError, KeyError) as e:
+              sys.exit("Receipt refused: " + str(e))
+
+          for field, incorrect in (
+              ("action", "OTHER"),
+              ("run_id", "0"),
+              ("attempt", "0"),
+              ("created_utc", (now-datetime.timedelta(seconds=301)).isoformat()),
+          ):
+              try:
+                  read_receipt(json.dumps(dict(r, **{field: incorrect})))
+              except ValueError:
+                  continue
+              sys.exit("Receipt gate accepted invalid " + field)
+
+          print("Diagnostic receipt gate: PASS (current receipt accepted, four invalid receipts rejected)")
+          print("Receipt:", json.dumps(r, separators=(",", ":")))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8", newline="\n") as f:
+              print("### AIMB – Windows offline diagnostic", file=f)
+              print(f"Run {r['run_id']}, attempt {r['attempt']}: **{r['verdict']}**  ", file=f)
+              print(f"Fresh receipt: {r['created_utc']}  ", file=f)
+              print("Counted tests:", r["counts"], file=f)
+              print("Scope: hosted synthetic fixtures only; no connection to a personal PC.", file=f)
+          sys.exit(0 if r["verdict"] == "PASS" else 1)
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
