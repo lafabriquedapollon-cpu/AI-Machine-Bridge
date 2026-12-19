@@ -198,3 +198,94 @@ jobs:
           sys.exit(0 if r["verdict"] == "PASS" else 1)
           '@ | python -I -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check fixed diagnostic replay and interruption on synthetic state
+        shell: pwsh
+        run: |
+          @'
+          import concurrent.futures as futures
+          import sqlite3
+          import tempfile
+          import threading
+          from pathlib import Path
+          from uuid import uuid4
+
+          def transition(db, key, event="claim", verdict=None):
+              # Synthetic fixed-diagnostic ledger. No executor or external service.
+              conn = sqlite3.connect(db, isolation_level=None, timeout=5)
+              try:
+                  conn.execute("BEGIN IMMEDIATE")
+                  row = conn.execute("SELECT state, verdict FROM receipts WHERE request_id=?", (key,)).fetchone()
+                  if event == "claim":
+                      if row is None:
+                          conn.execute("INSERT INTO receipts VALUES (?, 'RUNNING', NULL)", (key,))
+                          decision = ("START", None)
+                      else:
+                          decision = {"RUNNING": "WAIT", "COMPLETE": "CACHED", "HOLD": "HOLD"}[row[0]], row[1]
+                  elif event == "complete":
+                      if verdict not in ("PASS", "FAIL") or row is None:
+                          raise ValueError("invalid completion")
+                      if row[0] == "COMPLETE" and row[1] == verdict:
+                          decision = ("CACHED", verdict)
+                      elif row[0] != "RUNNING":
+                          raise ValueError("completion needs a current running diagnostic")
+                      else:
+                          conn.execute("UPDATE receipts SET state='COMPLETE', verdict=? WHERE request_id=?", (verdict, key))
+                          decision = ("CACHED", verdict)
+                  elif event == "recover" and row is not None:
+                      if row[0] == "RUNNING":
+                          conn.execute("UPDATE receipts SET state='HOLD' WHERE request_id=?", (key,))
+                          decision = ("HOLD", None)
+                      elif row[0] == "COMPLETE":
+                          decision = ("CACHED", row[1])
+                      else:
+                          decision = ("HOLD", None)
+                  else:
+                      raise ValueError("unsupported state transition")
+                  conn.commit()
+                  return decision
+              finally:
+                  conn.close()
+
+          def check(condition, label):
+              if not condition:
+                  raise RuntimeError("Fixed diagnostic ledger check failed: " + label)
+              print(label + ": PASS")
+
+          with tempfile.TemporaryDirectory(prefix="aimb-fixture-") as temp:
+              db = Path(temp) / "receipt-ledger.db"
+              conn = sqlite3.connect(db)
+              conn.execute("""CREATE TABLE receipts (
+                  request_id TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('RUNNING', 'COMPLETE', 'HOLD')),
+                  verdict TEXT,
+                  CHECK((state='COMPLETE' AND verdict IS NOT NULL AND verdict IN ('PASS','FAIL'))
+                     OR (state!='COMPLETE' AND verdict IS NULL))
+              )""")
+              conn.close()
+              request_id = str(uuid4())
+              start = threading.Barrier(2)
+              def concurrent_claim():
+                  start.wait(timeout=5)
+                  return transition(db, request_id)[0]
+              with futures.ThreadPoolExecutor(max_workers=2) as pool:
+                  jobs = [pool.submit(concurrent_claim) for _ in range(2)]
+                  check(sorted(j.result(timeout=12) for j in jobs) == ["START", "WAIT"], "Concurrent duplicate gives one start")
+              check(transition(db, request_id) == ("WAIT", None), "Pending replay after reopening stays waiting")
+              check(transition(db, request_id, "complete", "PASS") == ("CACHED", "PASS"), "Completed fixed result is recorded")
+              check(transition(db, request_id) == ("CACHED", "PASS") and
+                    transition(db, request_id, "recover") == ("CACHED", "PASS"), "Completed replay returns the same receipt")
+              interrupted = str(uuid4())
+              check(transition(db, interrupted) == ("START", None) and
+                    transition(db, interrupted, "recover") == ("HOLD", None) and
+                    transition(db, interrupted) == ("HOLD", None), "Interrupted request cannot restart automatically")
+              try:
+                  transition(db, interrupted, "complete", "PASS")
+              except ValueError:
+                  check(transition(db, interrupted) == ("HOLD", None), "Unverified completion leaves the interrupted request held")
+              else:
+                  raise RuntimeError("Completion unexpectedly accepted for a held request")
+              independent = str(uuid4())
+              check(transition(db, independent) == ("START", None), "Independent fixed request remains eligible")
+          print("Synthetic fixed diagnostic ledger: PASS (7/7; no real diagnostic executed by this fixture)")
+          '@ | python -I -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
