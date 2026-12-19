@@ -315,6 +315,14 @@ public static class AppContainerAnchor {
             Console.WriteLine(expected);
             ok=true;
         } catch (Exception ex) {
+            string phases=Path.Combine(lab,"approved-report","synthetic-phases.txt");
+            if (File.Exists(phases) && new FileInfo(phases).Length<=1024) {
+                foreach (string sanitized in File.ReadAllLines(phases)) {
+                    if (sanitized.Length<=160 &&
+                        System.Text.RegularExpressions.Regex.IsMatch(sanitized,@"^[A-Za-z0-9 ():= -]+$"))
+                        Console.Error.WriteLine("Python fixture proof: "+sanitized);
+                }
+            }
             string reason=Path.Combine(lab,"approved-report","synthetic-hold.txt");
             if (File.Exists(reason) && new FileInfo(reason).Length<=160) {
                 string note=File.ReadAllText(reason);
