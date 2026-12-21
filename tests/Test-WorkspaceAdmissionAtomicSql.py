@@ -1,29 +1,24 @@
 """SQLite fixtures for Workspace's deployed queue admission and draft audit SQL."""
+import json
+import re
 import sqlite3
+from pathlib import Path
 
 
-CAP = 32
-INSERT_JOB = """
-INSERT INTO workspace_jobs(id,device_id,requester_sub,action,filename,status,created_at,expires_at)
-SELECT ?,?,?,?,?,'pending',?,?
-WHERE (SELECT COUNT(*) FROM workspace_jobs
-WHERE status IN ('draft','pending','leased') AND expires_at>?)<?
-"""
-INSERT_DRAFT = """
-INSERT INTO workspace_jobs(id,device_id,requester_sub,action,filename,content_text,content_sha256,status,created_at,expires_at)
-SELECT ?,?,?, 'create_workspace_text',?,?,?,'draft',?,?
-WHERE (SELECT COUNT(*) FROM workspace_jobs
-WHERE status IN ('draft','pending','leased') AND expires_at>?)<?
-"""
-INSERT_AUDIT = """
-INSERT INTO workspace_audit(job_id,actor_sub,action,event_at,filename,content_sha256)
-SELECT id,requester_sub,'prepared',?,filename,content_sha256 FROM workspace_jobs
-WHERE id=? AND device_id=? AND requester_sub=? AND action='create_workspace_text'
-AND status='draft' AND content_sha256=? AND expires_at=?
-AND NOT EXISTS (SELECT 1 FROM workspace_audit a WHERE a.job_id=workspace_jobs.id
-AND a.actor_sub=workspace_jobs.requester_sub AND a.action='prepared'
-AND a.content_sha256=workspace_jobs.content_sha256)
-"""
+SOURCE = (Path(__file__).resolve().parents[1] / "src" / "workspace-admission-atomic.mjs").read_text(encoding="utf-8")
+
+
+def js_string_constant(name):
+    match = re.search(rf"export const {name} =\s*((?:\"(?:\\.|[^\"\\])*\"\s*\+?\s*)+);", SOURCE)
+    if not match:
+        raise AssertionError(f"missing SQL constant in source: {name}")
+    return "".join(json.loads('"' + token + '"') for token in re.findall(r'"((?:\\.|[^"\\])*)"', match.group(1)))
+
+
+CAP = int(re.search(r"export const WORKSPACE_OUTSTANDING_CAP = (\d+);", SOURCE).group(1))
+INSERT_JOB = js_string_constant("INSERT_WORKSPACE_JOB_IF_CAPACITY")
+INSERT_DRAFT = js_string_constant("INSERT_WORKSPACE_DRAFT_IF_CAPACITY")
+INSERT_AUDIT = js_string_constant("INSERT_PREPARED_AUDIT")
 
 
 def database():
