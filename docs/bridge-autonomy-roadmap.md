@@ -1,0 +1,201 @@
+# AI Machine Bridge — bounded autonomy roadmap
+
+Status date: 2026-12-21
+
+## Goal
+
+Reach unattended execution for explicitly admitted, narrow tasks while keeping
+the owner's data boundary, approval policy, and recovery control intact.
+"Autonomy" means the bridge can monitor, retry, and complete those admitted
+tasks without a person supervising every poll. It does not mean arbitrary
+remote shell, general-purpose file access, administrator control, or self-updates.
+
+## Baseline
+
+- The published J1-D contract is read-only and limited to an owner-selected
+  folder, with bounded text reads and no inbound Windows port.
+- The command agent exposes system information only. The installed Files agent
+  also polls a separate signed maintenance route for three read-only telemetry
+  actions; the deployed Worker queue admission matches the local allowlist (see
+  the A0 inventory).
+- The latest offline Windows AppContainer workflow passed on commit
+  `1b515787b4e6b5ca597f6cfefbc87429701e8ec5` (2026-12-19). This is synthetic CI
+  evidence, not a live-agent or installation qualification.
+- M3 recovery, lifecycle, and mutation documents describe fixtures and their
+  limits. They do not qualify production installation, real Worker transport,
+  or owner recovery.
+- M1 v5 snapshots eleven source files, including the private workspace-read
+  dependency and shared reliability module. Legacy v1-v4 snapshots remain
+  verifiable. This is not a complete machine backup. M2's full
+  backup and isolated restore gate is still `NOT RUN`; remote installation is
+  `NOT ADMITTED`.
+- PR #1 (`ci/windows-native`) remains draft. It is a CI workstream, not an
+  autonomy release gate by itself.
+- Local runtime work on 2026-12-21 changed the four scheduled bridge tasks to
+  use a hidden WScript launcher; the active agent tasks were restarted. The
+  maintained launcher, parameterized installer, owner controls, private
+  `project-read.ps1` dependency and reliability module are covered by v5 source
+  snapshot and restore fixtures. Local synthetic checks passed 5/5 for
+  installer policy, 7/7 for owner controls, 23/23 for snapshot behavior,
+  10/10 for isolated restoration, and 14/14 for reliability helpers. The public
+  checkout omits private file/workspace sources and `project-read.ps1`.
+- A private v2 candidate was assembled under the owner's LocalAppData with a
+  protected ACL and seven SHA-256 entries. Its installer passed `-WhatIf` for
+  all four tasks. The candidate omits trigger repetition duration, which makes
+  the pattern indefinite. All four live schedules now repeat indefinitely;
+  `Set-ScheduledTask -Trigger` updated schedules in place and preserved their
+  actions. A protected XML rollback copy was made first. Three hidden agent
+  processes were verified, one each for Commands, Files, and Workspace.
+- The maintained start/stop controls were copied into the live owner-local
+  agent directory after backing up the old copies and recording their hashes.
+  Both controls passed `-WhatIf` against the live runtime without changing task
+  state. A new private A1 candidate includes the eleven source files and
+  operational inventory documents; it is hash-verified and not activated.
+
+## Milestones
+
+### A0 — Scope and live baseline
+
+**Status: complete for the installed, bounded runtime baseline. Full-system
+recovery and release admission remain later gates.**
+
+- Keep the capability list versioned in
+  [`a0-runtime-inventory.md`](a0-runtime-inventory.md); the deployed Worker
+  allowlist and read-only maintenance queue were checked against it.
+- Record installed script paths, versions, task actions/triggers, and the
+  recovery owner without copying secrets or credentials into GitHub.
+- Keep launch and stop behavior reproducible from maintained source. The
+  launcher, installer and controls are snapshot-tested; live triggers repeat
+  indefinitely and one hidden process per running agent was observed.
+
+**Exit:** a versioned capability inventory agrees with installed tasks and the
+deployed maintenance allowlist; the bridge launches quietly and stop/resume
+commands are documented. Full backup and isolated recovery are tracked under
+M2.
+
+### A1 — Reliable read-only service
+
+**Status: local retry/backoff and structured event support are implemented and
+tested. Live ping and bounded read-only checks work, including all four task
+states. The deployed `/health` report is stale/incomplete, and live tool
+freshness remains only partially verified.**
+
+- Preserve the J1-D folder and size/type bounds.
+- Add bounded health and freshness evidence, structured failure categories,
+  retry/backoff, and duplicate-instance protection without logging user content
+  or credentials.
+- Validate the tools against the live connector and the owner-visible client.
+  The 2026-12-21 live check confirmed ping, system information, PC resources,
+  and the authorized-file listing; the task report showed Presence Ready and
+  the three polling agents Running at Limited run level.
+- Each polling agent has bounded exponential retry delays and categorized
+  structured events; logs rotate at 256 KiB and omit exception messages. The
+  file/workspace changes remain in a protected owner-local work copy and are
+  not installed into the live runtime.
+- See [`a1-reliability.md`](a1-reliability.md) for retry timing, event fields
+  and local qualification scope. The health payload needs a reviewed Worker
+  change after the M2 recovery and installation gates.
+
+**Exit:** stale/offline states are clear; repeated requests do not create
+unbounded work; allowed reads and denied paths have repeatable evidence.
+
+### A2 — Explicit, bounded workspace jobs
+
+**Status: deployed queue policy was inspected read-only; client and exact
+deployed-version admission are not end-to-end qualified. Commit state and
+audit are separate D1 calls, so approval evidence is not failure-atomic.**
+
+- Admit only named operations over the configured workspace, with explicit
+  user approval, signed jobs, replay protection, expiry, idempotency, bounded
+  output, and durable status.
+- Keep create-only or other least-power operations separate from file reads.
+- Reject arbitrary paths, commands, scripts, overwrites, deletes, and privilege
+  changes before dispatch.
+- See [`a2-live-policy-audit.md`](a2-live-policy-audit.md) for the source-level
+  queue, confirmation, bounds, and current qualification gaps.
+
+**Exit:** contract tests cover success, duplicate/replay, timeout, malformed
+input, refusal, and recovery; live use is opt-in and auditable.
+
+### A3 — Queue and transport resilience
+
+**Status: local synthetic transport evidence and a read-only current Worker
+source audit exist; queue/audit failure atomicity, global backpressure, exact
+version correspondence, and production restart/concurrency qualification stay
+open.**
+
+- Verify the production protocol matches the tested request/result contract.
+- Cover queue fairness, concurrent jobs, worker restart, expiry, retry,
+  acknowledgement, and bounded backpressure.
+- Keep offline tests hermetic and pin their exact fixture revision.
+- See [`a3-transport-audit.md`](a3-transport-audit.md) for observed transport
+  checks and the remaining production queue evidence.
+
+**Exit:** burst and restart cases finish or fail with a visible bounded status;
+no job can be replayed into a second side effect.
+
+### A4 — Owner-controlled recovery
+
+**Status: blocked at M2 prerequisites.**
+
+- Establish and privately verify a complete encrypted backup of the actual
+  machine, agent installation, configuration, ACLs, task definitions, and
+  recovery prerequisites.
+- Rehearse restoration in an isolated disposable VM, with production identity
+  and network disconnected.
+- Keep all backup material and credentials local; publish only non-sensitive
+  pass/fail evidence.
+
+**Exit:** an owner-retained recovery record proves restore readiness. Until
+then, no remote installation, updater, or automated rollback is admitted.
+
+### A5 — Narrow maintenance actions (optional)
+
+**Status: not admitted.**
+
+- Specify exact operations and preconditions; independently pin candidate and
+  manifest; use separately provisioned owner-signed authorization bound to one
+  operation, expected state, and maintenance window.
+- Require preflight, dry-run evidence, explicit owner approval, kill switch,
+  complete audit, and a rehearsed recovery path.
+- Never accept a remote command, arbitrary script/path, or broad admin token.
+
+**Exit:** each maintenance action is independently reviewed and qualified in
+an isolated VM. A failed gate keeps the capability disabled.
+
+### A6 — Autonomy release gate
+
+**Status: not started.**
+
+- Run a private staging soak with bounded workload, monitoring, rate limits,
+  human-readable status, revocation, and owner-controlled pause/resume.
+- Verify that capability policy is versioned, tests are required, and failures
+  stop safely without silently broadening access.
+- Publish a release card stating allowed actions, exclusions, evidence, and
+  recovery limits.
+
+**Exit:** every earlier gate is green, the owner approves the exact release,
+and the system can operate unattended only inside the signed capability policy.
+
+## First work item
+
+The maintained hidden launcher, installer, owner controls, private workspace
+read dependency and reliability module are included in the v5 source snapshot.
+Synthetic fixtures cover hidden launch, waiting,
+split private sources and isolated restoration. The parameterized installer
+preserves each task's trigger pattern and repeats indefinitely. The capability
+inventory records the four agents and the Files agent's separate three-action
+read-only maintenance poll. The deployed Worker's admission matches that
+allowlist; its 95/5 deployment split and disabled J2 V2 gate are recorded for
+later release qualification.
+All four live schedules repeat indefinitely; actions were preserved. Three
+long-running agents each have one hidden PowerShell child under WScript. The
+stop control now targets exact agent script paths to avoid orphan children.
+Full-system recovery remains unqualified.
+
+## Decision rule
+
+Do not mark a milestone complete from a hash, synthetic test, draft PR, or
+successful command alone. Record exactly what environment and artifact were
+qualified. Keep remote maintenance and broad autonomy disabled until their
+owner-local recovery and exact-operation approval gates are satisfied.

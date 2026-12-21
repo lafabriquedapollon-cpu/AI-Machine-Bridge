@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
 $homeFolder=Split-Path -Parent $MyInvocation.MyCommand.Path
+Import-Module (Join-Path $homeFolder 'agent-reliability.psm1') -Force
 $cfg=Get-Content -Path (Join-Path $homeFolder 'config.json') -Raw | ConvertFrom-Json
 $cert=Get-Item -Path ('Cert:\CurrentUser\My\'+$cfg.certificate_thumbprint) -ErrorAction Stop
 if(-not $cert.HasPrivateKey){throw 'missing_private_key'}
@@ -16,6 +17,12 @@ $bytes=[Text.Encoding]::UTF8.GetBytes($raw)
 $signature=$priv.SignData($bytes,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
 $signatureB64=[Convert]::ToBase64String($signature).TrimEnd('=').Replace('+','-').Replace('/','_')
 $headers=@{'X-Bridge-Timestamp'=$timestamp;'X-Bridge-Nonce'=$nonce;'X-Bridge-Signature'=$signatureB64}
-$response=Invoke-RestMethod -Uri $cfg.worker_url -Method Post -Headers $headers -Body $body -ContentType 'application/json; charset=utf-8' -TimeoutSec 18 -ErrorAction Stop
-if(-not $response.ok -or $response.mode -ne 'presence_only'){throw 'unrecognized_server_response'}
-Write-Output ('HEARTBEAT=PASS DEVICE='+$cfg.device_id+' MODE='+$response.mode)
+try{
+    $response=Invoke-RestMethod -Uri $cfg.worker_url -Method Post -Headers $headers -Body $body -ContentType 'application/json; charset=utf-8' -TimeoutSec 18 -ErrorAction Stop
+    if(-not $response.ok -or $response.mode -ne 'presence_only'){throw 'unrecognized_server_response'}
+    Write-AimbAgentEvent -Path (Join-Path $homeFolder 'heartbeat-agent.log') -Agent 'presence' -Event 'heartbeat_ok'
+    Write-Output ('HEARTBEAT=PASS DEVICE='+$cfg.device_id+' MODE='+$response.mode)
+}catch{
+    Write-AimbAgentEvent -Path (Join-Path $homeFolder 'heartbeat-agent.log') -Agent 'presence' -Event 'heartbeat_failed' -Category (Get-AimbFailureCategory $_) -FailureCount 1 -RetryAfterSeconds 180
+    throw
+}

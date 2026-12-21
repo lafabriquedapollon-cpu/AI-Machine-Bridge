@@ -1,4 +1,4 @@
-# Owner-local rehearsal only: copies five verified source files and manifest
+# Owner-local rehearsal only: copies verified source files and manifest
 # into a new isolated directory. Never overwrites a live installation.
 # Trusted, private, quiescent local directories are mandatory. No network.
 Set-StrictMode -Version Latest
@@ -31,12 +31,14 @@ function New-AimbSourceRestoreRehearsal {
     $folder=Join-Path $parent ('aimb-rehearsal-'+[guid]::NewGuid().ToString('N'))
     if(Test-Path -LiteralPath $folder){throw 'rehearsal_already_exists'}
     [void][IO.Directory]::CreateDirectory($folder)
-    foreach($name in @('README.md','heartbeat.ps1','command-agent.ps1','file-agent.ps1','workspace-agent.ps1','manifest.json')){
-        [IO.File]::Copy((Join-Path $source $name),(Join-Path $folder $name),$false)
+    $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $source 'manifest.json'))) -ErrorAction Stop
+    foreach($entry in @($manifest.files)){
+        [IO.File]::Copy((Join-Path $source $entry.name),(Join-Path $folder $entry.name),$false)
     }
+    [IO.File]::Copy((Join-Path $source 'manifest.json'),(Join-Path $folder 'manifest.json'),$false)
     $after=Test-AimbSourceSnapshot -SnapshotDirectory $source
     $restored=Test-AimbSourceSnapshot -SnapshotDirectory $folder
     if(-not $after.ok -or -not $restored.ok -or $after.manifest_sha256 -cne $ExpectedManifestSha256 -or $restored.manifest_sha256 -cne $ExpectedManifestSha256){throw 'rehearsal_verification_failed'}
-    [pscustomobject]@{ok=$true;scope='five_source_files_only';mode='isolated_rehearsal';directory=$folder;manifest_sha256=$restored.manifest_sha256;file_count=5}
+    [pscustomobject]@{ok=$true;scope=$restored.scope;mode='isolated_rehearsal';directory=$folder;manifest_sha256=$restored.manifest_sha256;file_count=$restored.file_count}
 }
 Export-ModuleMember -Function New-AimbSourceRestoreRehearsal

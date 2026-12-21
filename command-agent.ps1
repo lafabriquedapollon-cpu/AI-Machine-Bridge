@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $MyInvocation.MyCommand.Path
+Import-Module (Join-Path $root 'agent-reliability.psm1') -Force
 $cfg=Get-Content (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
 $cert=Get-Item ('Cert:\CurrentUser\My\'+$cfg.certificate_thumbprint) -ErrorAction Stop
 if(-not $cert.HasPrivateKey){throw 'private_key_missing'}
@@ -27,6 +28,7 @@ function Get-ApprovedSystemInfo {
 }
 $trace=Join-Path $root 'command-agent.log'
 $loops=0
+$failureCount=0
 while($true){
   try{
     $poll=[ordered]@{device_id=$cfg.device_id;purpose='poll';agent_version='0.2.0'}
@@ -39,13 +41,18 @@ while($true){
         $sys=Get-ApprovedSystemInfo
         $result=[ordered]@{device_id=$cfg.device_id;purpose='result';agent_version='0.2.0';job_id=$job.id;result=$sys}
         $ack=Send-AgentMessage 'result' $result
-        if($ack.ok -and $ack.received){Add-Content $trace ((Get-Date).ToString('o')+' get_system_info completed')}
-        else{Add-Content $trace ((Get-Date).ToString('o')+' get_system_info not acknowledged')}
+        if($ack.ok -and $ack.received){Write-AimbAgentEvent -Path $trace -Agent 'commands' -Event 'job_completed'}
+        else{Write-AimbAgentEvent -Path $trace -Agent 'commands' -Event 'result_unacknowledged' -Category 'remote_result_unacknowledged'}
       }
     }
+    $failureCount=0
   } catch {
-    $type=$_.Exception.GetType().Name
-    Add-Content $trace ((Get-Date).ToString('o')+' poll error '+$type)
+    $failureCount=[math]::Min(30,$failureCount+1)
+    $category=Get-AimbFailureCategory $_
+    $delay=Get-AimbBackoffSeconds -FailureCount $failureCount -BaseSeconds 15 -MaximumSeconds 300
+    Write-AimbAgentEvent -Path $trace -Agent 'commands' -Event 'poll_failed' -Category $category -FailureCount $failureCount -RetryAfterSeconds $delay
+    Start-Sleep -Seconds $delay
+    continue
   }
   $loops++
   if($loops -gt 50000){$loops=0}

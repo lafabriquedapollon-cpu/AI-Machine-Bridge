@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$script:checks=0
 Import-Module (Join-Path $PSScriptRoot '../src/AimbWorkspaceText.psm1') -Force
 $root = Join-Path $env:RUNNER_TEMP ('aimb-read-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
@@ -7,6 +8,7 @@ $path = Join-Path $root 'note.txt'
 $utf8 = New-Object Text.UTF8Encoding($false,$true)
 function Assert-True([bool]$Condition, [string]$Label) {
     if (-not $Condition) { throw ('Assertion failed: ' + $Label) }
+    $script:checks++
     Write-Output ('PASS: ' + $Label)
 }
 function Assert-Refused([scriptblock]$Operation,[string]$Expected,[string]$Label) {
@@ -131,13 +133,20 @@ try {
         }
     }
     $sym = Join-Path $root 'symbolic.txt'
+    $symbolicLinkCreated=$false
     try {
         [void](New-Item -ItemType SymbolicLink -Path $sym -Target $path -ErrorAction Stop)
+        $symbolicLinkCreated=$true
         Assert-Refused { Read-AimbWorkspaceText -Root $root -Name 'symbolic.txt' } 'file_not_regular' 'symbolic file refused'
+    } catch [UnauthorizedAccessException] {
+        Write-Output 'SKIP: symbolic link fixture requires Windows Developer Mode or elevation'
     } finally { if ([IO.File]::Exists($sym)) { [IO.File]::Delete($sym) } }
     $r = Read-AimbWorkspaceText -Root $root -Name 'note.txt'
     Assert-True ($r.content -ceq 'native lock check') 'read remains available after directory lease checks'
-    Write-Output '29/29 PASS: local product candidate on native Windows; not remote AIMB qualification'
+    $expected=if($symbolicLinkCreated){29}else{28}
+    if($script:checks -ne $expected){throw ('unexpected assertion count '+$script:checks+'/'+$expected)}
+    $linkStatus=if($symbolicLinkCreated){'PASS'}else{'SKIP'}
+    Write-Output ("$($script:checks)/$expected PASS: local product candidate on native Windows; symbolic-link fixture=$linkStatus")
 } finally {
     if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($root,$false)

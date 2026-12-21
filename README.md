@@ -1,57 +1,69 @@
-# AI Machine Bridge — J1-D / lecture seule d'un dossier dédié
+# AI Machine Bridge
 
-## Dossier autorisé
-C:\Users\lenovo\AI_Machine_Bridge_ReadOnly
+Status reviewed: 2026-12-21. This public repository contains maintained
+Windows controls and synthetic fixtures. Private agent sources and production
+credentials are kept owner-local.
 
-Cette racine unique a été créée pour recevoir des fichiers que son propriétaire souhaite explicitement rendre consultables dans ChatGPT.
-- Fichiers texte UTF-8 plats uniquement : .txt, .md, .csv, .json
-- Taille max de lecture : 8 192 octets par fichier
-- Liste : au maximum 25 fichiers filtrés par appel
-- Refus : sous-dossiers, chemins absolus, .., flux NTFS nommés, fichiers cachés/système, points de réanalyse (symlinks/junctions), autres extensions, taille >8 192 octets
-- Les outils de lecture ne modifient ni n'effacent le contenu de ce dossier.
-- Attention : les données lues transitent par le service Cloudflare D1 et ChatGPT. Ne placer dans ce dossier que les fichiers que l'on accepte d'envoyer au cloud.
-- Le filtrage du dossier est une restriction **applicative**, pas une isolation de compte Windows par ACL dédiée. L'agent tourne sous l'utilisateur lenovo et il faut tester/sécuriser davantage avant usage avec fichiers sensibles.
+## Current capability boundaries
 
-## Outils ChatGPT MCP
-- ping : état du service et de la présence Windows
-- list_devices : appareil réel connecté ou non
-- get_system_info : nom et version Windows, sans shell
-- list_authorized_files : liste uniquement le dossier ci-dessus
-- read_authorized_text(filename) : lit un fichier autorisé par nom simple, 8 Ko maximum
+| Channel | Available actions | Bounds |
+| --- | --- | --- |
+| Presence | `ping`, `list_devices` | Reads agent presence only. |
+| Commands | `get_system_info` | Hostname and Windows version/build; no shell dispatch. |
+| Files | `list_authorized_files`, `read_authorized_text` | One owner-selected flat folder; up to 25 names and 8 KiB per UTF-8 text file. No subfolders, links, hidden/system files or arbitrary paths. |
+| Workspace | `list_workspace_files`, `read_workspace_text`, `create_workspace_text` | Flat workspace text files. Create is limited to 4 KiB and requires a separate confirmation bound to the draft hash; existing files cannot be overwritten. Project reads use a separate private allowlist. |
+| Maintenance telemetry | `get_pc_resources`, `get_bridge_tasks`, `inspect_windows_service` | Read-only host, task and named service state. No start/stop, task mutation, elevation, shell or arbitrary paths. |
 
-## Sécurité / stockage
-- Agent local : C:\Users\lenovo\AI_Machine_Bridge_Agent\file-agent.ps1
-- Tâche Windows : AI-Machine-Bridge-Files (session utilisateur Interactive, droits limités), polling HTTPS sortant signé RSA-SHA256 toutes les ~4 secondes.
-- Clé RSA privée non exportable Windows ; clé publique épinglée dans Cloudflare Worker.
-- D1 : table file_jobs en allowlist SQL de deux actions, jobs à durée de vie 90 secondes, anti-rejeu avec agent_nonces. Les résultats peuvent être temporairement présents dans D1 ; la suppression périodique survient pendant les polls. Une sauvegarde Cloudflare peut conserver des données plus longtemps.
-- Aucun port entrant vers Windows.
-- Les deux outils fichiers passent par OAuth de la connexion AI Machine Bridge et utilisent actuellement la portée bridge.read. Une portée spécifiquement fichiers doit être envisagée avant d'étendre l'accès.
+Windows agents run as the interactive user at limited privilege, make outbound
+HTTPS requests, and use Task Scheduler `IgnoreNew` to prevent parallel
+instances. The hidden WScript launcher waits for each PowerShell child. There
+is no inbound Windows port or general remote command interface.
 
-## Contrôles
-Pour arrêter tous les agents, dans PowerShell :
+Files placed in the read-only folder are sent through the Worker, D1 and the
+connected client. Only put there content that may leave the PC.
+
+## Operational status
+
+The deployed Worker source was reviewed read-only. Its Workspace and
+maintenance queues enforce device binding, expiry, request limits, signatures,
+nonce replay rejection and result validation. The Worker deployment has a
+95/5 version split with the J2 V2 gate disabled. Live checks on 2026-12-21
+confirmed presence, system information, the four task states, PC resources and
+the authorized-file listing. These are point-in-time reads; continuous
+freshness and live A1 retry behavior remain unqualified.
+
+The public `/health` response still reports the smaller J1-D action list and
+`write_allowed=false`; it omits the deployed Workspace/maintenance catalog and
+agent freshness. Treat that response as an incomplete status summary. See
+[`docs/a0-runtime-inventory.md`](docs/a0-runtime-inventory.md),
+[`docs/a1-reliability.md`](docs/a1-reliability.md), and
+[`docs/a2-live-policy-audit.md`](docs/a2-live-policy-audit.md) for the dated
+evidence and qualification gaps.
+
+The A1 retry/backoff and structured-event changes are in a protected local
+candidate and are not installed into the live agent tasks. Full encrypted
+machine backup and isolated recovery have not been demonstrated; remote
+installation and Worker changes remain behind that recovery gate.
+
+## Owner controls
+
+From PowerShell, use the installed owner-local controls:
+
+```powershell
 & "$env:USERPROFILE\AI_Machine_Bridge_Agent\stop-agent.ps1"
-Pour reprendre :
 & "$env:USERPROFILE\AI_Machine_Bridge_Agent\start-agent.ps1"
-Pour désinstaller toutes les tâches et le certificat :
-& "$env:USERPROFILE\AI_Machine_Bridge_Agent\uninstall-agent.ps1"
-Le dossier de partage n'est pas supprimé par le script de désinstallation.
+```
 
-## Tests J1-D
-- Liste réelle : LISEZ_MOI.txt (261 octets) -> done
-- Lecture réelle : LISEZ_MOI.txt -> contenu exact, UTF-8 -> done
-- Traversée ..\secrets.txt -> not_allowed
-- Fichier de 8193 octets -> too_large
-- Fichier inexistant -> not_found
-- /agent/files/poll sans signature -> HTTP 401
-- Signature falsifiée -> HTTP 401
-- Horodatage expiré -> HTTP 401
-- Task Scheduler stop/restart des trois agents -> PASS
-- Fichiers de tests indésirables supprimés, LISEZ_MOI.txt conservé
-- /health renvoie stage=j1d et /mcp tools/list liste 5 outils
+The stop control disables only the four named tasks and terminates only
+PowerShell processes whose script path matches the supplied agent directory.
+Review `-WhatIf` output first. Stopping a WScript task alone can leave its
+PowerShell child running.
 
-## Validation ChatGPT sur iPhone (à faire)
-Dans Safari, la connexion MCP personnalisée **AI Machine Bridge** doit être actualisée si les nouveaux outils n'apparaissent pas.
-Tester :
-1. « Utilise list_authorized_files de AI Machine Bridge pour me montrer les fichiers du dossier autorisé. »
-2. « Lis le fichier LISEZ_MOI.txt avec read_authorized_text de AI Machine Bridge. »
-Attendu : un seul fichier .txt et le contenu de démonstration ; pas d'accès à un autre dossier.
+## Local verification
+
+The PowerShell fixtures use synthetic files and keys. They do not qualify live
+Worker transport, user approval, agent installation or full-system recovery.
+The full local suite is under `tests/`; it includes source snapshot and restore,
+task control, Workspace dispatch/mutation/cycle and synthetic trace cases.
+Windows symbolic-link coverage is skipped when the test account lacks
+Developer Mode or elevation.
