@@ -43,9 +43,11 @@ source cannot safely serve as a verified replacement for both production
 versions. No production Worker change was made.
 
 Live validation covered ping, system information, task state, PC resources and
-authorized-file listing. No Workspace create
-confirmation was attempted, so the approval-to-file-write flow and its audit
-trail have not been proven end to end.
+authorized-file listing. Both deployed Worker versions bind the same D1
+database. A read-only aggregate found zero rows in `workspace_jobs`; no
+production Workspace create has been recorded there. No create confirmation
+was attempted, so the approval-to-file-write flow and its audit trail have not
+been proven end to end.
 
 Keep A2 open until the exact deployed source is recoverable or otherwise
 verified, the atomic commit and preparation-audit behavior are reviewed,

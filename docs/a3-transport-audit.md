@@ -34,8 +34,11 @@ concurrency, Worker/D1 restart, or Workspace create execution.
   response did not expose source modules for the two deployed versions, so
   exact source correspondence remains unknown.
 - Live ping, system information, task status, PC resources and authorized file
-  listing succeeded after reconnection. The
-  Workspace create confirmation path was not exercised.
+  listing succeeded after reconnection. The Workspace create confirmation path
+  was not exercised.
+- Both deployed versions bind the same `ai-machine-bridge-j1c-commands` D1
+  database. A read-only aggregate found zero rows in `workspace_jobs`, so no
+  production Workspace create or audit trail is available as end-to-end proof.
 
 Do not admit A3 until deployed source is pinned, commit and preparation audit
 behavior are failure-atomic, global backpressure is specified, and restart,
