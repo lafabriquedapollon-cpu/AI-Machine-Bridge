@@ -95,4 +95,13 @@ db = database()
 check(enqueue(db, 1, now=0) == 1, "older work is admitted while within its TTL")
 check(prepare(db, 1, now=1000) == (1, 1), "expired rows are excluded from the shared cap")
 
-print("9/9 PASS: atomic Workspace admission and prepare fixtures")
+db = database()
+db.execute("CREATE INDEX idx_workspace_admission_status_expiry ON workspace_jobs(status, expires_at)")
+plan = " ".join(row[3] for row in db.execute(
+    "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM workspace_jobs "
+    "WHERE status IN ('draft','pending','leased') AND expires_at>?", (1000,)
+))
+check("idx_workspace_admission_status_expiry" in plan,
+      "outstanding count uses the status/expiry covering index")
+
+print("10/10 PASS: atomic Workspace admission and prepare fixtures")

@@ -29,8 +29,10 @@ fails, D1 rolls back the job insert. A `NOT EXISTS` guard prevents duplicate
 submitted audit events on commit replay.
 
 Node and in-memory SQLite fixtures passed 4/4 each for commit. The preparation
-SQL fixture passed 9/9 cases, including audit-trigger rollback, the 32-job
-shared ceiling, refusal of job 33 and expired-row exclusion.
+SQL fixture passed 10/10 cases, including audit-trigger rollback, the 32-job
+shared ceiling, refusal of job 33, expired-row exclusion and query-plan use of
+the covering status/expiry index. The same index was applied to production D1
+and verified by `EXPLAIN QUERY PLAN`.
 
 Cloudflare version-specific retrieval confirmed v33/v34 differ from their
 respective v31/v32 bases only in `worker.js`. All other modules and bindings

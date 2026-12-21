@@ -35,7 +35,9 @@ insertion fails.
 Worker. Draft insertion and its prepared audit share one D1 batch. Read-job
 and draft admission use one conditional `INSERT ... SELECT` whose count covers
 only unexpired drafts, pending jobs and leased jobs. A full queue returns
-`queue_full`. SQLite fixtures passed 9/9 cases, covering audit-trigger rollback,
+`queue_full`. Migration `0001_workspace_admission_index.sql` adds a composite
+status/expiry index for the admission count; production `EXPLAIN QUERY PLAN`
+confirmed the covering index is used. SQLite fixtures passed 10/10 cases, covering audit-trigger rollback,
 the shared 32-job cap, refusal of job 33 and exclusion of expired rows.
 
 ## Exact active Worker versions
