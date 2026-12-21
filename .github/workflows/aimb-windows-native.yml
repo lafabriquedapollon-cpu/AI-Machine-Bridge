@@ -45,6 +45,17 @@ jobs:
           Write-Output 'PASS native information contract'
           Write-Output '3/3 PASS: public source parse and local Windows function; no bridge connection or deployment'
 
+      - name: Validate atomic Workspace D1 fixtures
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-WorkspaceAdmissionAtomicSql.py')
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace admission SQL fixture failed' }
+          python (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-WorkspaceCommitAtomicSql.py')
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace commit SQL fixture failed' }
+          node (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-WorkspaceCommitAtomic.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace commit mock fixture failed' }
+
       - name: Real Windows file lifecycle
         shell: powershell
         run: |

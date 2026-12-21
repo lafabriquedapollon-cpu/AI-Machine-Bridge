@@ -104,10 +104,10 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: exact v20/v21 Worker sources were retrieved; atomic v31/v32 are active
-at the original 95/5 split. Node and SQLite fixtures pass, and post-deploy
-read-only checks succeeded. No production create existed before the proof
-attempt; a hash-bound draft is now awaiting explicit commit confirmation.**
+**Status: v33/v34 are active at 95/5. Draft preparation/audit is now atomic,
+and one conditional D1 insert enforces a shared cap of 32 outstanding
+Workspace jobs. Local SQLite fixtures pass. No Workspace create has been
+confirmed; previous proof drafts expired without writing a file.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded
@@ -123,9 +123,10 @@ input, refusal, and recovery; live use is opt-in and auditable.
 
 ### A3 — Queue and transport resilience
 
-**Status: source-level commit behavior is corrected in active v31/v32. Global
-backpressure, preparation-audit atomicity, and production restart/concurrency
-qualification stay open.**
+**Status: commit and draft-preparation audits are failure-atomic, and the
+32-job global backpressure guard is active in both Worker versions. Local
+fixtures cover cap, expiry, and audit rollback. Production concurrency,
+restart, D1-failure, and expiry-race qualification remain open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,

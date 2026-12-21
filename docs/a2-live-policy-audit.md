@@ -1,71 +1,67 @@
-# A2 — Production Workspace policy audit
+# A2 - Production Workspace policy audit
 
-Status: read-only review of the Cloudflare Worker deployment and source on
-2026-12-21. The Windows MCP connection is reauthenticated and live read-only
-actions succeeded. No Workspace create job was prepared, confirmed, queued or
-executed.
+Status: Cloudflare Worker and D1 source review on 2026-12-21. Post-deployment
+ping, system information and Workspace listing succeeded. No Workspace create
+was confirmed or executed.
 
 ## Observed controls
 
 - Workspace endpoints admit `list_workspace_files`, `read_workspace_text` and
   `create_workspace_text`. Requests and results are device and version bound,
-  use a short timestamp window, HMAC authentication and one-time nonces.
+  use a short timestamp window, RSA signature authentication and one-time
+  nonces.
 - Read/list jobs are bound to the authenticated requester and device, expire,
-  and are limited to eight jobs per requester per minute.
+  and are limited to eight jobs per requester per minute. The active Worker
+  also conditionally admits only 32 outstanding Workspace drafts, pending or
+  leased jobs across all requesters.
 - Create preparation makes a five-minute draft with filename/content hash and
-  a prepared audit entry. The client contract requires a separate confirmation
+  a prepared audit entry. The client contract requires separate confirmation
   bound to request id and hash. The Windows agent uses create-new semantics to
   refuse overwrites; content is capped at 4 KiB.
 - Result validation checks the returned filename and hash against the stored
   row. The queue records prepared, submitted and completed audit events.
 - The live `workspace_jobs` schema permits only `draft`, `pending`, `leased`,
-  `done`, `cancelled` and `expired`. It has no `submitting` state.
+  `done`, `cancelled` and `expired`.
 
-## Atomic commit candidate
+## Atomic commit and preparation
 
 `src/workspace-commit-atomic.mjs` uses a D1 batch with two statements: a
-guarded draft-to-pending update and a matching submitted-audit insertion. The
-insert refuses an existing submitted event for the same job, actor and hash,
-so replay cannot duplicate it. D1 batch transactions roll the status update
-back if audit insertion fails. The helper uses states admitted by the live
-table constraint.
+guarded draft-to-pending update and a matching submitted-audit insertion. A
+`NOT EXISTS` guard prevents replay from adding a duplicate audit. Node and
+in-memory SQLite fixtures passed 4/4 each, including rollback if audit
+insertion fails.
 
-The Node fixture passed 4/4 cases. An in-memory SQLite fixture using the
-observed status constraint passed 4/4 success, rollback, replay and hash
-mismatch scenarios. This covers the commit transition; draft preparation still
-writes its draft and prepared audit in separate calls.
+`src/workspace-admission-atomic.mjs` records the admission SQL used in the
+Worker. Draft insertion and its prepared audit share one D1 batch. Read-job
+and draft admission use one conditional `INSERT ... SELECT` whose count covers
+only unexpired drafts, pending jobs and leased jobs. A full queue returns
+`queue_full`. SQLite fixtures passed 9/9 cases, covering audit-trigger rollback,
+the shared 32-job cap, refusal of job 33 and exclusion of expired rows.
 
-## Exact source and candidate versions
+## Exact active Worker versions
 
-The active deployment sends 95% of traffic to Worker v20
-(`8ed03bb4-3b0a-4afa-a914-a872e00c1591`) and 5% to v21
-(`5950b52b-1eba-403b-b2ae-c00e69875d2e`). Their exact modules were retrieved
-separately through Cloudflare's version-specific API. Two patched versions
-were deployed without changing their traffic percentages:
+The current active deployment is `541bcfbe-00a4-4f29-94dd-ad1b936bc934`:
+95% to v33 `138a7050-3b22-4591-a8cc-2435b8b31411`, 5% to v34
+`bac130ba-b966-4272-be5c-3c9f53324d20`. Both derive from the exact deployed
+v31/v32 sources. Only `worker.js` changed; every other module and binding was
+retained. Bindings, including the secret binding, were inherited from each
+exact base version.
 
-- v31 `d887c1bd-eb2c-4d77-9f2c-fb916c0d7fa7`, derived from v20; `worker.js`
-  SHA-256 `1db0dbff96ef664041d97038b569d9ddb77177563bbcc3d64f9d9b0af6a64533`.
-- v32 `43ae3efb-5dc5-48bf-80a1-fedee08494e3`, derived from v21; `worker.js`
-  SHA-256 `42b879b950acf00f1b8bd867c44262adf57055d0d92b458f990eae6c03eb7535`.
+- v33 `worker.js` SHA-256:
+  `216ac17477b25eacb8b63be6f16c6e5a6815df5abfc72aa2b8c8d92022c1a9b7`
+- v34 `worker.js` SHA-256:
+  `98506ea817a4cc23af36ea719d900682b4f15c5ccf3a0039f04ff415cb931ab3`
 
-For each version, every non-`worker.js` module matched its source version
-byte for byte. All bindings, including `DEV_OWNER_APPROVAL`, were inherited
-from that exact source version. The active traffic split is now 95% v31 and 5%
-v32. An earlier non-deployed v30 candidate used a schema-disallowed state; it
-was deleted after the live constraint check exposed the mistake.
+The previous v31/v32 deployment remains available as rollback.
 
 ## Live qualification gap
 
-Both deployed versions bind the same `ai-machine-bridge-j1c-commands` D1
-database. Before the proof attempt, a read-only aggregate found zero rows in
-`workspace_jobs`, so no production Workspace create or audit trail existed as
-end-to-end proof. Post-deployment ping, system information, task status,
-authorized-file listing and a retried resource request succeeded; one earlier
-resource request expired. A hash-bound proof draft now exists in `draft` state
-with a `prepared` audit only. No file has been written. The separate commit
-confirmation is still pending, so a confirmed production write remains
-unproven.
+The Workspace read-only listing completed after deployment. Two previous
+owner-confirmation proof attempts expired without writing a file; their draft
+rows and prepared audit records remain historical and do not prove execution.
+The exact filename, content and SHA-256 still require owner confirmation before
+the create-only commit tool can be called.
 
-Keep A2 open until draft-preparation audit behavior is addressed and one
-bounded create proves hash-bound confirmation and audit evidence. The atomic
-commit fix is active at the existing 95/5 traffic split.
+Keep A2 open until one bounded create proves hash-bound confirmation and audit
+evidence. Preparation and commit audit fixes and the global queue cap are
+active at the existing 95/5 traffic split.

@@ -26,8 +26,10 @@ connected client. Only put there content that may leave the PC.
 
 The deployed Worker source was reviewed read-only. Its Workspace and
 maintenance queues enforce device binding, expiry, per-requester limits,
-signatures, nonce replay rejection and result validation. The Worker deployment
-sends 95% of traffic to version 20 and 5% to version 21. Live checks on
+signatures, nonce replay rejection and result validation. Workspace drafts and
+audit entries use an atomic D1 batch; unexpired Workspace jobs have a shared
+32-job cap. The Worker deployment sends 95% of traffic to version 33 and 5% to
+version 34. Live checks on
 2026-12-21 confirmed presence, system information, all four task states, PC
 resources and the authorized-file listing. The resource result showed 4.9 GB
 free on C:, which is insufficient for a full system backup.
@@ -44,12 +46,12 @@ evidence and qualification gaps.
 
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
-same-PC restore rehearsal. Atomic Workspace versions v31 and v32 were built
-from exact v20 and v21 sources and deployed at the existing 95/5 split. Their
-D1-batch logic passed local Node and SQLite checks; post-deployment ping,
-system-info, task-state, file-list and resource retry checks succeeded. A
-hash-bound Workspace proof draft awaits a separate commit confirmation; no file
-has been written yet. Full
+same-PC restore rehearsal. Atomic Workspace versions v33 and v34 were derived
+from exact active v31 and v32 sources and deployed at the existing 95/5 split.
+Their D1-batch logic passed local Node and SQLite checks; post-deployment ping,
+system-info and Workspace-list checks completed. Two hash-bound Workspace
+proof attempts expired before confirmation; no proof file has been written.
+The exact create still requires owner confirmation. Full
 encrypted Windows backup, isolated system recovery and a production outage
 soak remain unqualified. Broad remote maintenance remains unadmitted.
 
