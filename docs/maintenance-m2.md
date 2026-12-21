@@ -37,11 +37,36 @@ private trusted directories and no concurrent untrusted writers.
    fails its approved validation, use the owner-approved local recovery
    procedure. No automated live rollback is provided here.
 
+## Local bridge-runtime recovery completed on this PC
+
+The owner requested an on-device M2 path. A DPAPI CurrentUser encrypted
+snapshot was made from the actual installed agent directory and five Bridge
+scheduled task definitions (Presence, Commands, Files, Workspace and Admin
+Bootstrap). It contains 34 agent-directory files and five exported task XML
+files. The encrypted package is 151,558 bytes and its independently pinned
+manifest SHA-256 is
+`9b22335d650364b5771f854544bf2d814c8e6e1fb2b596758a593eafbccbcc26`.
+
+An isolated sibling directory on the same PC was restored from that encrypted
+snapshot. All 34 file hashes and five task XML hashes matched; the restore
+directory has protected ACLs. No task XML was imported and no restored agent
+was started. The A1 source update was then installed into the existing agent
+directory and checked against the protected candidate hashes. `config.json`
+and the Windows certificate store were not changed. All four owner-local
+tasks were restarted after the update.
+
+This proves same-machine, same-user runtime recovery and local source rollback
+readiness. DPAPI CurrentUser does not survive loss of this Windows profile or
+device. The private certificate key is not included; recovery after key loss
+requires owner re-provisioning. Full Windows backup, off-device recovery, and
+isolated VM/system restore remain NOT RUN. Do not describe this local runtime
+proof as full-machine disaster recovery.
+
 ## Gate
-Full backup: NOT RUN. Full isolated recovery: NOT RUN. R2.1 installation:
-NOT ADMITTED. Local source rehearsal fixture: 10/10 PASS on 2026-12-21;
-native CI evidence remains separate and must be checked from its logs. An
-owner-local v5 eleven-source snapshot and pinned isolated rehearsal of the A1
-work copy also passed on 2026-12-21 (manifest SHA-256
-`9c61b2e639d6b8b5fda3cf44eb5b5f4f90b16d6fac258cd9724af27579c0527c`). Its
-scope remains source files only.
+Local bridge-runtime recovery and rollback rehearsal: PASS on 2026-12-21.
+Full Windows backup: NOT RUN. Full isolated system recovery: NOT RUN. Remote
+installation or Worker mutation: NOT ADMITTED. The M1 source rehearsal fixture
+passed 10/10 on 2026-12-21; native CI evidence remains separate and must be
+checked from its logs. The owner-local M1 v5 eleven-source snapshot and pinned
+rehearsal of the A1 work copy also passed (manifest SHA-256
+`9c61b2e639d6b8b5fda3cf44eb5b5f4f90b16d6fac258cd9724af27579c0527c`).

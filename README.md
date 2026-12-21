@@ -25,12 +25,14 @@ connected client. Only put there content that may leave the PC.
 ## Operational status
 
 The deployed Worker source was reviewed read-only. Its Workspace and
-maintenance queues enforce device binding, expiry, request limits, signatures,
-nonce replay rejection and result validation. The Worker deployment has a
-95/5 version split with the J2 V2 gate disabled. Live checks on 2026-12-21
-confirmed presence, system information, the four task states, PC resources and
-the authorized-file listing. These are point-in-time reads; continuous
-freshness and live A1 retry behavior remain unqualified.
+maintenance queues enforce device binding, expiry, per-requester limits,
+signatures, nonce replay rejection and result validation. The Worker deployment
+sends 95% of traffic to version 20 and 5% to version 21. Live checks on
+2026-12-21 confirmed presence, system information, all four task states, PC
+resources and the authorized-file listing. The resource result showed 4.9 GB
+free on C:, which is insufficient for a full system backup.
+These are point-in-time reads; continuous freshness and production outage
+recovery remain unqualified.
 
 The public `/health` response still reports the smaller J1-D action list and
 `write_allowed=false`; it omits the deployed Workspace/maintenance catalog and
@@ -40,10 +42,15 @@ agent freshness. Treat that response as an incomplete status summary. See
 [`docs/a2-live-policy-audit.md`](docs/a2-live-policy-audit.md) for the dated
 evidence and qualification gaps.
 
-The A1 retry/backoff and structured-event changes are in a protected local
-candidate and are not installed into the live agent tasks. Full encrypted
-machine backup and isolated recovery have not been demonstrated; remote
-installation and Worker changes remain behind that recovery gate.
+The A1 retry/backoff and structured-event changes are installed in the
+owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
+same-PC restore rehearsal. A local D1-batch helper covers atomic Workspace
+commit/audit transitions in synthetic tests; it has not been deployed. Exact
+source for the two Worker versions handling production traffic was unavailable
+through the connected API, so no Worker change was made. Full encrypted Windows
+backup, isolated system recovery, production Workspace confirmation and a
+production outage soak remain unqualified. Broad remote maintenance remains
+unadmitted.
 
 ## Owner controls
 

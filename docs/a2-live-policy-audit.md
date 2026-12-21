@@ -1,44 +1,53 @@
 # A2 — Production Workspace policy audit
 
-Status: read-only source review of the deployed `ai-machine-bridge-j0d` Worker
-on 2026-12-21. No Workspace job was prepared, confirmed, queued or executed.
-The AI Machine Bridge app connection requires reauthentication, so this is not
-an end-to-end live client qualification.
-
-The reviewed Worker content response was 125,049 bytes with SHA-256
-`b8660768b9d56c17c114c7412e6a01d5a6559b17a69bec87c4036c9ee70f3197`.
+Status: read-only review of the Cloudflare Worker deployment and source on
+2026-12-21. The Windows MCP connection is reauthenticated and live read-only
+actions succeeded. No Workspace create job was prepared, confirmed, queued or
+executed.
 
 ## Observed controls
 
-- The Windows endpoint accepts only `list_workspace_files`,
-  `read_workspace_text` and `create_workspace_text`. Requests/results must
-  match the device and agent version, use a timestamp within 90 seconds, carry
-  a valid HMAC, and use a fresh nonce. Results are schema-checked and a leased
-  job can transition to `done` only once before expiry.
-- Read/list jobs are bound to the authenticated requester and device, expire
-  after 90 seconds, and are limited to eight jobs per requester per minute.
-- A create request first becomes a five-minute `draft` with a filename/content
-  hash and an audit row. The tool result says confirmation is required and
-  `executed=false`. A separate commit must present the same requester, request
-  id and hash while the row is still an unexpired draft. Only then is it queued.
-- The result validator checks the returned filename and hash against the
-  stored row and caps content at 4 KiB. The Windows agent uses `CreateNew` to
-  refuse overwrites. The result is recorded with prepared/submitted/completed
-  audit events.
+- Workspace endpoints admit `list_workspace_files`, `read_workspace_text` and
+  `create_workspace_text`. Requests/results are device and version bound, use
+  a short timestamp window, HMAC authentication and one-time nonces.
+- Read/list jobs are bound to the authenticated requester and device, expire,
+  and are limited to eight jobs per requester per minute.
+- Create preparation makes a five-minute draft with filename/content hash and
+  a prepared audit entry. The client contract requires a separate confirmation
+  bound to request id and hash. The Windows agent uses create-new semantics to
+  refuse overwrites; content is capped at 4 KiB.
+- Result validation checks the returned filename and hash against the stored
+  row. The queue records prepared, submitted and completed audit events.
 
-The state transition and its audit insert are separate D1 calls in both draft
-preparation and commit. If the commit status update succeeds and the audit
-insert fails, the job can be pending for the agent while the caller sees an
-error and the submitted audit event is absent. This is a concrete A2/A3
-reliability gap; queue admission and audit must be made atomic before claiming
-durable approval evidence.
+## Local atomicity fix
 
-## Qualification gap
+`src/workspace-commit-atomic.mjs` replaces the commit sequence with a D1 batch:
+guarded draft-to-submitting update, submitted-audit insertion from that row,
+and guarded transition to pending only when the matching audit exists. D1
+batch transaction semantics make these changes atomic. The helper refuses
+unless all three statements report exactly one changed row. The local Node
+fixture passed 4/4 cases for success, failure, replay and hash mismatch.
 
-These controls match the local allowlist and create-only behavior at source
-level. The app connection's `UNAUTHORIZED` response prevented tool catalogue,
-request status and client-confirmation verification. The current Worker
-deployment also has a 95/5 version split; the five-percent J2 V2 gate is
-disabled, and this review did not compare source code for each deployed
-version independently. Keep A2 end-to-end admission open until those checks
-are completed after reauthentication and exact-version review.
+This fix is local and has not been uploaded or deployed. It does not yet cover
+the separate draft-preparation audit sequence.
+
+## Deployment and qualification gap
+
+The live deployment is split 95/5 between Worker versions 20
+(`8ed03bb4-3b0a-4afa-a914-a872e00c1591`) and 21
+(`5950b52b-1eba-403b-b2ae-c00e69875d2e`). The latest uploaded source is version
+29, whose annotation explicitly says it was uploaded but not deployed. The
+Cloudflare API exposes version metadata and the current/latest Worker content,
+but did not provide module source for versions 20 and 21. Therefore the latest
+source cannot safely serve as a verified replacement for both production
+versions. No production Worker change was made.
+
+Live validation covered ping, system information, task state, PC resources and
+authorized-file listing. No Workspace create
+confirmation was attempted, so the approval-to-file-write flow and its audit
+trail have not been proven end to end.
+
+Keep A2 open until the exact deployed source is recoverable or otherwise
+verified, the atomic commit and preparation-audit behavior are reviewed,
+deployment is staged safely, and a bounded approved create flow is proven with
+its hash-bound confirmation and audit evidence.

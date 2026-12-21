@@ -26,9 +26,9 @@ remote shell, general-purpose file access, administrator control, or self-update
   or owner recovery.
 - M1 v5 snapshots eleven source files, including the private workspace-read
   dependency and shared reliability module. Legacy v1-v4 snapshots remain
-  verifiable. This is not a complete machine backup. M2's full
-  backup and isolated restore gate is still `NOT RUN`; remote installation is
-  `NOT ADMITTED`.
+  verifiable. M2 now has an owner-local DPAPI runtime backup and same-machine
+  restore proof; full Windows backup and isolated system recovery remain
+  `NOT RUN`.
 - PR #1 (`ci/windows-native`) remains draft. It is a CI workstream, not an
   autonomy release gate by itself.
 - Local runtime work on 2026-12-21 changed the four scheduled bridge tasks to
@@ -49,8 +49,10 @@ remote shell, general-purpose file access, administrator control, or self-update
 - The maintained start/stop controls were copied into the live owner-local
   agent directory after backing up the old copies and recording their hashes.
   Both controls passed `-WhatIf` against the live runtime without changing task
-  state. A new private A1 candidate includes the eleven source files and
-  operational inventory documents; it is hash-verified and not activated.
+  state. The protected A1 candidate includes the eleven source files and
+  operational inventory documents. Following the local M2 runtime recovery
+  rehearsal, its source files were installed into the existing agent directory
+  and verified against candidate hashes; the four limited tasks were restarted.
 
 ## Milestones
 
@@ -75,10 +77,11 @@ M2.
 
 ### A1 — Reliable read-only service
 
-**Status: local retry/backoff and structured event support are implemented and
-tested. Live ping and bounded read-only checks work, including all four task
-states. The deployed `/health` report is stale/incomplete, and live tool
-freshness remains only partially verified.**
+**Status: local retry/backoff and structured event support are implemented
+and installed. Live ping, `get_system_info`, task state and authorized-file
+listing and PC resources succeeded. The
+deployed `/health` report is stale/incomplete, and outage soak/freshness
+remain unqualified.**
 
 - Preserve the J1-D folder and size/type bounds.
 - Add bounded health and freshness evidence, structured failure categories,
@@ -90,8 +93,8 @@ freshness remains only partially verified.**
   the three polling agents Running at Limited run level.
 - Each polling agent has bounded exponential retry delays and categorized
   structured events; logs rotate at 256 KiB and omit exception messages. The
-  file/workspace changes remain in a protected owner-local work copy and are
-  not installed into the live runtime.
+  updated sources are installed into the existing owner-local runtime. Local
+  failure-path tests are synthetic; no production outage was induced.
 - See [`a1-reliability.md`](a1-reliability.md) for retry timing, event fields
   and local qualification scope. The health payload needs a reviewed Worker
   change after the M2 recovery and installation gates.
@@ -101,9 +104,10 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: deployed queue policy was inspected read-only; client and exact
-deployed-version admission are not end-to-end qualified. Commit state and
-audit are separate D1 calls, so approval evidence is not failure-atomic.**
+**Status: local atomic commit helper and synthetic failure tests are complete.
+Deployed queue policy was inspected read-only; client create approval and exact
+deployed-version admission remain unqualified. The latest uploaded Worker
+source is not the code for the two versions currently in production.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded
@@ -112,15 +116,16 @@ audit are separate D1 calls, so approval evidence is not failure-atomic.**
 - Reject arbitrary paths, commands, scripts, overwrites, deletes, and privilege
   changes before dispatch.
 - See [`a2-live-policy-audit.md`](a2-live-policy-audit.md) for the source-level
-  queue, confirmation, bounds, and current qualification gaps.
+  queue, confirmation, bounds, local atomicity fix and deployment blocker.
 
 **Exit:** contract tests cover success, duplicate/replay, timeout, malformed
 input, refusal, and recovery; live use is opt-in and auditable.
 
 ### A3 — Queue and transport resilience
 
-**Status: local synthetic transport evidence and a read-only current Worker
-source audit exist; queue/audit failure atomicity, global backpressure, exact
+**Status: local synthetic transport evidence and a read-only Worker audit
+exist. A local D1-batch commit helper closes the source-level audit ordering
+gap when adopted, but has not been deployed. Global backpressure, exact
 version correspondence, and production restart/concurrency qualification stay
 open.**
 
@@ -136,18 +141,20 @@ no job can be replayed into a second side effect.
 
 ### A4 — Owner-controlled recovery
 
-**Status: blocked at M2 prerequisites.**
+**Status: local bridge-runtime recovery passed; full system recovery remains
+unqualified.**
 
-- Establish and privately verify a complete encrypted backup of the actual
-  machine, agent installation, configuration, ACLs, task definitions, and
-  recovery prerequisites.
-- Rehearse restoration in an isolated disposable VM, with production identity
-  and network disconnected.
+- Establish and verify an encrypted runtime backup of the actual agent
+  installation and task definitions. This same-machine DPAPI backup is pinned
+  and its restore copy was hash-verified without importing tasks.
+- Full-system recovery still needs an off-device encrypted backup and isolated
+  system restore rehearsal; those remain unqualified.
 - Keep all backup material and credentials local; publish only non-sensitive
   pass/fail evidence.
 
-**Exit:** an owner-retained recovery record proves restore readiness. Until
-then, no remote installation, updater, or automated rollback is admitted.
+**Exit:** local bridge-runtime rollback readiness is proven. Full-machine
+disaster recovery remains open; Worker mutation, updater and automated
+rollback remain unadmitted.
 
 ### A5 — Narrow maintenance actions (optional)
 

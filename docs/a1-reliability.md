@@ -1,8 +1,8 @@
 # A1 — Poll retry and operational events
 
-Status: implemented in maintained source and protected owner-local work copy;
-not installed into the live agents. Live read-only connector checks now work,
-including current state for all four tasks.
+Status: implemented, installed into the existing owner-local agent directory,
+and passed initial live read-only checks. Failure retry paths have synthetic
+coverage; a production outage soak remains unqualified.
 
 ## Retry policy
 
@@ -33,25 +33,30 @@ payload as stale/incomplete for the deployed capability set.
 
 The live MCP check on 2026-12-21 returned the Windows agent online in
 `presence_only` mode with remote commands disabled. The approved
-`get_system_info` action completed, and `get_pc_resources` plus
-`list_authorized_files` completed through their job-status records. A
+`get_system_info` action and `list_authorized_files` completed. A
 `get_bridge_tasks` completed and reported Presence Ready and Commands, Files,
-and Workspace Running, all at Limited run level. The resource result reported
-2.4 GB free on C:, which does not satisfy the M2 separate-backup prerequisite.
-This confirms read-only reachability and a point-in-time task state; it does
-not prove continuous uptime or installed A1 retry behavior.
+and Workspace Running, all at Limited run level. The `get_pc_resources` job
+completed with 8 logical processors, 1,785 MiB free RAM and 4.9 GB free on C:.
+This is insufficient for a full system backup. These results confirm bounded
+read-only reachability and a point-in-time task state; they do not prove
+continuous uptime, live retry after a production outage, or end-to-end
+Workspace create approval.
 
 ## Evidence
 
 The reliability helper fixture passed 14/14 checks against public agents and a
 protected private-source work copy. The helper and four agent scripts parse
-locally. The complete local suite passed on 2026-12-21; the symbolic-link
-fixture was skipped because Windows Developer Mode or elevation was unavailable.
-The protected A1 v4 candidate contains eleven source files and eight operating
-documents; all 19 file hashes were verified under a protected local ACL.
-Installer `-WhatIf` succeeded for all four tasks. The candidate was not
-installed, and no live agent was stopped or restarted. An eleven-source
-snapshot and isolated source restore rehearsal also passed against the
-protected work copy; this does not qualify full-system backup or live
-installation. The health summary needs a reviewed Worker change after the M2
-recovery and installation gates are satisfied.
+locally. The complete local suite passed on 2026-12-21, including the new
+4/4 encrypted local recovery fixture; the symbolic-link fixture was skipped
+because Windows Developer Mode or elevation was unavailable. The protected A1
+v4 candidate contained eleven source files and eight operating documents; all
+19 file hashes were verified under a protected local ACL. Installer `-WhatIf`
+succeeded for all four task definitions. The A1 scripts were installed into
+the existing agent directory after the M2 encrypted snapshot and restore
+rehearsal. Installed hashes matched the candidate, `config.json` was preserved,
+and the four limited tasks were restarted. Live ping and `get_system_info`
+passed afterward. A follow-up task-state request reported the three polling
+agents Running and Presence Ready; the file list and resource jobs completed.
+No production outage was induced.
+The `/health` summary still needs a reviewed Worker change before broad release
+qualification.
