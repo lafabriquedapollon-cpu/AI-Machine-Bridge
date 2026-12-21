@@ -104,10 +104,10 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: local atomic commit helper and synthetic failure tests are complete.
-Deployed queue policy was inspected read-only; client create approval and exact
-deployed-version admission remain unqualified. The latest uploaded Worker
-source is not the code for the two versions currently in production.**
+**Status: exact v20/v21 Worker sources were retrieved; atomic v31/v32 are active
+at the original 95/5 split. Node and SQLite fixtures pass, and post-deploy
+read-only checks succeeded. No production create existed before the proof
+attempt; a hash-bound draft is now awaiting explicit commit confirmation.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded
@@ -115,19 +115,17 @@ source is not the code for the two versions currently in production.**
 - Keep create-only or other least-power operations separate from file reads.
 - Reject arbitrary paths, commands, scripts, overwrites, deletes, and privilege
   changes before dispatch.
-- See [`a2-live-policy-audit.md`](a2-live-policy-audit.md) for the source-level
-  queue, confirmation, bounds, local atomicity fix and deployment blocker.
+- See [`a2-live-policy-audit.md`](a2-live-policy-audit.md) for exact source
+  hashes, candidate versions, queue state and qualification gaps.
 
 **Exit:** contract tests cover success, duplicate/replay, timeout, malformed
 input, refusal, and recovery; live use is opt-in and auditable.
 
 ### A3 — Queue and transport resilience
 
-**Status: local synthetic transport evidence and a read-only Worker audit
-exist. A local D1-batch commit helper closes the source-level audit ordering
-gap when adopted, but has not been deployed. Global backpressure, exact
-version correspondence, and production restart/concurrency qualification stay
-open.**
+**Status: source-level commit behavior is corrected in active v31/v32. Global
+backpressure, preparation-audit atomicity, and production restart/concurrency
+qualification stay open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,

@@ -35,9 +35,11 @@ The live MCP check on 2026-12-21 returned the Windows agent online in
 `presence_only` mode with remote commands disabled. The approved
 `get_system_info` action and `list_authorized_files` completed. A
 `get_bridge_tasks` completed and reported Presence Ready and Commands, Files,
-and Workspace Running, all at Limited run level. The `get_pc_resources` job
-completed with 8 logical processors, 1,785 MiB free RAM and 4.9 GB free on C:.
-This is insufficient for a full system backup. These results confirm bounded
+and Workspace Running, all at Limited run level. Before Worker deployment,
+`get_pc_resources` completed with 8 logical processors, 1,785 MiB free RAM and
+4.9 GB free on C:. After deployment, one resource request expired and a retry
+completed with 1,233 MiB free RAM and the same disk space. This is insufficient
+for a full system backup. These results confirm bounded
 read-only reachability and a point-in-time task state; they do not prove
 continuous uptime, live retry after a production outage, or end-to-end
 Workspace create approval.
@@ -56,7 +58,7 @@ the existing agent directory after the M2 encrypted snapshot and restore
 rehearsal. Installed hashes matched the candidate, `config.json` was preserved,
 and the four limited tasks were restarted. Live ping and `get_system_info`
 passed afterward. A follow-up task-state request reported the three polling
-agents Running and Presence Ready; the file list and resource jobs completed.
+agents Running and Presence Ready; the file list and resource retry completed.
 No production outage was induced.
 The `/health` summary still needs a reviewed Worker change before broad release
 qualification.

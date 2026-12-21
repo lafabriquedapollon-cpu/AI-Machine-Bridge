@@ -10,8 +10,12 @@ const request = {
   now: 1000,
 };
 
-function makeDb({ auditFails = false, status = "draft" } = {}) {
-  const state = { status, audit: [], batches: 0 };
+function makeDb({ auditFails = false, status = "draft", existingAudit = false } = {}) {
+  const state = {
+    status,
+    audit: existingAudit ? [{ id: request.id, actor: request.actor, action: "submitted", hash: request.hash }] : [],
+    batches: 0,
+  };
   const db = {
     prepare(sql) {
       const statement = { sql, values: [], bind(...values) { this.values = values; return this; } };
@@ -21,23 +25,19 @@ function makeDb({ auditFails = false, status = "draft" } = {}) {
       state.batches += 1;
       const before = structuredClone(state);
       try {
-        assert.equal(statements.length, 3);
-        const [transition, audit, publish] = statements;
+        assert.equal(statements.length, 2);
+        const [transition, audit] = statements;
         const transitionOk = state.status === "draft" &&
           transition.values[0] === request.id && transition.values[1] === request.device &&
           transition.values[2] === request.actor && transition.values[4] === request.hash;
-        if (transitionOk) state.status = "submitting";
-        const auditOk = state.status === "submitting" &&
+        if (transitionOk) state.status = "pending";
+        const auditOk = transitionOk && state.status === "pending" &&
           audit.values[1] === request.id && audit.values[2] === request.device &&
-          audit.values[3] === request.actor && audit.values[5] === request.hash;
+          audit.values[3] === request.actor && audit.values[5] === request.hash &&
+          !state.audit.some((row) => row.id === request.id && row.actor === request.actor && row.hash === request.hash);
         if (auditOk && auditFails) throw new Error("synthetic_audit_failure");
         if (auditOk) state.audit.push({ id: request.id, actor: request.actor, action: "submitted", hash: request.hash });
-        const publishOk = state.status === "submitting" &&
-          publish.values[0] === request.id && publish.values[1] === request.device &&
-          publish.values[2] === request.actor && publish.values[4] === request.hash &&
-          state.audit.some((row) => row.id === request.id && row.actor === request.actor && row.hash === request.hash);
-        if (publishOk) state.status = "pending";
-        return [transitionOk, auditOk, publishOk].map((changed) => ({ meta: { changes: changed ? 1 : 0 } }));
+        return [transitionOk, auditOk].map((changed) => ({ meta: { changes: changed ? 1 : 0 } }));
       } catch (error) {
         state.status = before.status;
         state.audit = before.audit;
@@ -64,11 +64,11 @@ function makeDb({ auditFails = false, status = "draft" } = {}) {
 }
 
 {
-  const { db, state } = makeDb({ status: "pending" });
+  const { db, state } = makeDb({ status: "pending", existingAudit: true });
   const result = await commitWorkspaceDraft(db, request.device, request.actor, request.id, request.hash, request.now);
   assert.deepEqual(result, { ok: false, status: "expired_already_submitted_or_hash_mismatch" });
   assert.equal(state.status, "pending");
-  assert.equal(state.audit.length, 0);
+  assert.equal(state.audit.length, 1);
 }
 
 {

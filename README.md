@@ -44,13 +44,14 @@ evidence and qualification gaps.
 
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
-same-PC restore rehearsal. A local D1-batch helper covers atomic Workspace
-commit/audit transitions in synthetic tests; it has not been deployed. Exact
-source for the two Worker versions handling production traffic was unavailable
-through the connected API, so no Worker change was made. Full encrypted Windows
-backup, isolated system recovery, production Workspace confirmation and a
-production outage soak remain unqualified. Broad remote maintenance remains
-unadmitted.
+same-PC restore rehearsal. Atomic Workspace versions v31 and v32 were built
+from exact v20 and v21 sources and deployed at the existing 95/5 split. Their
+D1-batch logic passed local Node and SQLite checks; post-deployment ping,
+system-info, task-state, file-list and resource retry checks succeeded. A
+hash-bound Workspace proof draft awaits a separate commit confirmation; no file
+has been written yet. Full
+encrypted Windows backup, isolated system recovery and a production outage
+soak remain unqualified. Broad remote maintenance remains unadmitted.
 
 ## Owner controls
 
