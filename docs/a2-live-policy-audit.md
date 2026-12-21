@@ -12,7 +12,7 @@ was confirmed or executed.
   nonces.
 - Read/list jobs are bound to the authenticated requester and device, expire,
   and are limited to eight jobs per requester per minute. The active Worker
-  also conditionally admits only 32 outstanding Workspace drafts, pending or
+  also conditionally admits only one outstanding Workspace draft, pending or
   leased jobs across all requesters.
 - Create preparation makes a five-minute draft with filename/content hash and
   a prepared audit entry. The client contract requires separate confirmation
@@ -38,23 +38,23 @@ only unexpired drafts, pending jobs and leased jobs. A full queue returns
 `queue_full`. Migration `0001_workspace_admission_index.sql` adds a composite
 status/expiry index for the admission count; production `EXPLAIN QUERY PLAN`
 confirmed the covering index is used. SQLite fixtures passed 10/10 cases, covering audit-trigger rollback,
-the shared 32-job cap, refusal of job 33 and exclusion of expired rows.
+the shared one-job cap and exclusion of expired rows.
 
 ## Exact active Worker versions
 
-The current active deployment is `541bcfbe-00a4-4f29-94dd-ad1b936bc934`:
-95% to v33 `138a7050-3b22-4591-a8cc-2435b8b31411`, 5% to v34
-`bac130ba-b966-4272-be5c-3c9f53324d20`. Both derive from the exact deployed
-v31/v32 sources. Only `worker.js` changed; every other module and binding was
+The current active deployment is `79e05233-0927-408b-b622-af92be4c4670`:
+95% to v35 `91d71036-48ea-4006-9747-e403a5134d7d`, 5% to v36
+`1a6c577b-ecb6-4ee3-b41e-51329b75fdde`. Both derive from exact deployed
+v33/v34 sources. Only `worker.js` changed; every other module and binding was
 retained. Bindings, including the secret binding, were inherited from each
 exact base version.
 
-- v33 `worker.js` SHA-256:
-  `216ac17477b25eacb8b63be6f16c6e5a6815df5abfc72aa2b8c8d92022c1a9b7`
-- v34 `worker.js` SHA-256:
-  `98506ea817a4cc23af36ea719d900682b4f15c5ccf3a0039f04ff415cb931ab3`
+- v35 `worker.js` SHA-256:
+  `113462753563c1f54ea4d508441ea372296f140c1f8655988abef313dd8b43ce`
+- v36 `worker.js` SHA-256:
+  `8d0edd99f1c399b7f9c2f3121426f1c29a75320f24922e63c639525d3178e48f`
 
-The previous v31/v32 deployment remains available as rollback.
+The previous v33/v34 deployment remains available as rollback.
 
 ## Live qualification gap
 

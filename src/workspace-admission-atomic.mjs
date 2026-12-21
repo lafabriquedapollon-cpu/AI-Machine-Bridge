@@ -1,7 +1,7 @@
 // Workspace queue admission primitives mirrored in the private Worker.
 // The conditional INSERT is one SQLite write, so concurrent callers cannot
 // pass a separate count check and exceed the shared outstanding-job cap.
-export const WORKSPACE_OUTSTANDING_CAP = 32;
+export const WORKSPACE_OUTSTANDING_CAP = 1;
 
 export const INSERT_WORKSPACE_JOB_IF_CAPACITY =
   "INSERT INTO workspace_jobs(id,device_id,requester_sub,action,filename,status,created_at,expires_at) " +

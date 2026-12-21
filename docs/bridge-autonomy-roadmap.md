@@ -104,8 +104,8 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: v33/v34 are active at 95/5. Draft preparation/audit is now atomic,
-and one conditional D1 insert enforces a shared cap of 32 outstanding
+**Status: v35/v36 are active at 95/5. Draft preparation/audit is now atomic,
+and one conditional D1 insert enforces a shared cap of one outstanding
 Workspace jobs. Local SQLite fixtures pass. No Workspace create has been
 confirmed; previous proof drafts expired without writing a file.**
 
@@ -124,7 +124,7 @@ input, refusal, and recovery; live use is opt-in and auditable.
 ### A3 — Queue and transport resilience
 
 **Status: commit and draft-preparation audits are failure-atomic, and the
-32-job global backpressure guard is active in both Worker versions. Local
+one-job global backpressure guard is active in both Worker versions. Local
 fixtures cover cap, expiry, and audit rollback. Production concurrency,
 restart, D1-failure, and expiry-race qualification remain open.**
 

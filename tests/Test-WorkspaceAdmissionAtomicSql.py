@@ -84,12 +84,12 @@ db = database()
 check(enqueue(db, 1) == 1, "conditional read-job insert admits work below the shared cap")
 admitted = [enqueue(db, i) for i in range(2, CAP + 1)]
 check(all(count == 1 for count in admitted), "queue admits jobs up to the shared cap")
-check(enqueue(db, CAP + 1) == 0, "queue refuses the 33rd outstanding job")
+check(enqueue(db, CAP + 1) == 0, "queue refuses jobs beyond the shared cap")
 
 db = database()
 prepared = [prepare(db, i) for i in range(1, CAP + 1)]
 check(all(counts == (1, 1) for counts in prepared), "queue admits prepared drafts up to the shared cap")
-check(prepare(db, CAP + 1) == (0, 0), "queue refuses a draft beyond the shared cap without an audit")
+check(prepare(db, CAP + 1) == (0, 0), "queue refuses drafts beyond the shared cap without an audit")
 
 db = database()
 check(enqueue(db, 1, now=0) == 1, "older work is admitted while within its TTL")

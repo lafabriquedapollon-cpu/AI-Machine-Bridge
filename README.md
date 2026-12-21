@@ -28,8 +28,8 @@ The deployed Worker source was reviewed read-only. Its Workspace and
 maintenance queues enforce device binding, expiry, per-requester limits,
 signatures, nonce replay rejection and result validation. Workspace drafts and
 audit entries use an atomic D1 batch; unexpired Workspace jobs have a shared
-32-job cap. The Worker deployment sends 95% of traffic to version 33 and 5% to
-version 34. Live checks on
+one-job cap matching the agent's poll cadence. The Worker deployment sends 95%
+of traffic to version 35 and 5% to version 36. Live checks on
 2026-12-21 confirmed presence, system information, all four task states, PC
 resources and the authorized-file listing. The resource result showed 4.9 GB
 free on C:, which is insufficient for a full system backup.
@@ -46,8 +46,8 @@ evidence and qualification gaps.
 
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
-same-PC restore rehearsal. Atomic Workspace versions v33 and v34 were derived
-from exact active v31 and v32 sources and deployed at the existing 95/5 split.
+same-PC restore rehearsal. Atomic Workspace versions v35 and v36 were derived
+from exact active v33 and v34 sources and deployed at the existing 95/5 split.
 Their D1-batch logic passed local Node and SQLite checks; post-deployment ping,
 system-info and Workspace-list checks completed. Two hash-bound Workspace
 proof attempts expired before confirmation; no proof file has been written.
