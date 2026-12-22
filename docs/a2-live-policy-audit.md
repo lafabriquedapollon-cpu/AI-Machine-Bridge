@@ -34,20 +34,28 @@ passed 4/4 each.
 
 ## Exact active Worker versions
 
-Deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede` sends 95% to v39
-`7560be17-c0e7-4bb9-87f6-4da48cc964da` and 5% to v40
-`4005cc0c-3bcc-4022-81d5-101e14215516`. Both derive from v37/v38. Only
-`worker.js` changed; all other modules and bindings were preserved.
+The current deployment `0ff6c625-ad5f-456c-a36f-643f484c9939` sends 95% to
+v39 `7560be17-c0e7-4bb9-87f6-4da48cc964da` and 5% to v42
+`488d682a-5363-43f7-bfa1-6fbd945693be`. v42 adds bounded live heartbeat
+freshness to `/health`; it retains the v39 binding shape, D1/KV resource IDs
+and non-secret values. The secret binding remains inherited. The former v40
+minority version is not in the current deployment.
 
 - v39 `worker.js` SHA-256:
   `85f97a93d1830b49fcf4502bb53e71ef30bf71218ef270cb7b62d2d79fda1153`
 - v40 `worker.js` SHA-256:
   `044dfd19179200351091573445c8374542e6e5461dcd7ffcf076602c301e587c`
+- v42 `worker.js` SHA-256:
+  `0528ce191795426232824e3cecb47ac3145f2185928244bd058643cdcca27306`
+- v42 `health-presence.mjs` SHA-256:
+  `cd6da35c68c09f04b90d4ad82d9f536a664db5c7e11a9fb2b29c996c797d44fd`
 
-The change accepts the five-field signed read result returned by the installed
-Windows agent, including its file hash, and corrects the public `/health`
-capability inventory. It returns only static policy data, no host state or
-credentials. The previous v37/v38 deployment remains available as rollback.
+v39/v40 accepted the five-field signed read result returned by the installed
+Windows agent and corrected the public `/health` capability inventory. v42
+adds an allowlisted presence summary sourced from the existing KV heartbeat:
+status, last heartbeat time, age and a 420-second freshness window. KV failure
+and invalid/future timestamps return `unknown`; stale heartbeat returns
+`offline`. It omits device ID, hostname and credentials.
 
 ## Bounded production proof
 

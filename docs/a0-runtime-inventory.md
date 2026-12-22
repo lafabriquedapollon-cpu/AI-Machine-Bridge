@@ -40,9 +40,11 @@ job once, and validates the result shape for each action. The captured
 
 The maintenance tool path does not require a separate owner-signed grant for
 each read-only request. It still has no service start/stop, task mutation,
-elevation, shell or arbitrary-path action. The latest Worker deployment record
-shows a 95/5 version split; the 5% version carries a disabled J2 V2 gate. Keep
-that canary and per-action grant behavior tracked under later release gates.
+elevation, shell or arbitrary-path action. The current Worker deployment sends
+95% to v39 and 5% to the A1 freshness candidate v42. The candidate retains the
+J2 V2 source gate but has no `DEV_TASKS_V2_ENABLE` binding, so V2 remains
+disabled. Keep signed grant and per-action admission behavior tracked under
+later release gates.
 
 ## Owner controls and separate privileged task
 

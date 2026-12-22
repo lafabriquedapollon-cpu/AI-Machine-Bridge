@@ -1,10 +1,10 @@
 # A3 - Worker transport source audit
 
-Status: v39/v40 run at 95/5 with atomic preparation, one-job backpressure, a
-read-result contract matching the installed Workspace agent and a corrected
-public health capability inventory. One bounded create and read-back
-completed. Production concurrency, restart, expiry-race and soak qualification
-remain open.
+Status: v39/v42 run at 95/5 with atomic preparation, one-job backpressure, a
+read-result contract matching the installed Workspace agent and a bounded
+health-presence canary. One bounded create/read-back and a short non-disruptive
+health observation completed. Production concurrency, restart, expiry-race and
+outage soak qualification remain open.
 
 ## Observed Workspace transport behavior
 
@@ -36,9 +36,9 @@ simultaneous local producers racing for the one-job capacity.
 
 ## Live qualification
 
-Deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede` is v39 at 95% and v40 at 5%.
-They derive from v37/v38 and differ only in `worker.js`; bindings and other
-modules were preserved. Exact module SHA-256 values are recorded in
+Deployment `0ff6c625-ad5f-456c-a36f-643f484c9939` is v39 at 95% and v42 at 5%.
+v42 adds a small presence module and a `/health` field; its binding shape
+matches v39. Exact module SHA-256 values are recorded in
 [`a2-live-policy-audit.md`](a2-live-policy-audit.md).
 
 The approved proof create completed with matching prepared, submitted and
@@ -48,6 +48,13 @@ its returned file-content SHA-256 matched an independent local hash of the
 expected 103-byte UTF-8 content. The public `/health` endpoint returned the
 current bounded tool catalog, explicit create-only Workspace write policy and
 `remote_shell:false`, without host-specific fields.
+
+The v42 5% canary returned `agent_presence` with `status: online`, a last
+heartbeat timestamp and a 420-second freshness window. Seven candidate
+responses over a little more than five minutes showed ages from 0 to 121
+seconds with no HTTP errors. The summary omitted the device ID and hostname.
+This is a short non-disruptive health observation; it does not establish
+outage recovery.
 
 ## Open resilience issues
 

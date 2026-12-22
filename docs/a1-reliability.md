@@ -1,10 +1,11 @@
 # A1 — Poll retry and operational events
 
-Status: implemented and installed in the owner-local agent directory. The
-public `/health` response now lists the bounded capabilities and explicit
-create-only Workspace policy without host-specific data. Failure retry paths
-have synthetic coverage; live freshness and a production outage soak remain
-unqualified.
+Status: retry/backoff and structured events are implemented and installed in
+the owner-local agent directory. A new health-presence contract is tested
+locally and is live at a 5% Worker canary. A little more than five minutes of
+non-disruptive canonical `/health` sampling returned seven candidate responses,
+all online, with age 0–121 seconds and no HTTP errors. No outage was induced;
+failure recovery remains unqualified.
 
 ## Retry policy
 
@@ -30,7 +31,14 @@ unknown failure. The public `/health` response was checked directly after
 deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede`. It now reports the bounded
 presence, authorized-file, maintenance and Workspace tool names; states that
 Workspace writes require exact hash-bound confirmation; and reports no host or
-credential details. It remains static and does not report live agent freshness.
+credential details. The later A1 deployment `0ff6c625-ad5f-456c-a36f-643f484c9939`
+keeps v39 at 95% and sends 5% to v42. The v42 health response adds only
+`agent_presence.status`, `last_heartbeat_at`, `heartbeat_age_seconds` and
+`freshness_window_seconds`; the new fields contain no device identifier or
+hostname. The sampled responses reported `online` with a 420-second freshness
+window; age ranged from 0 to 121 seconds and reset after new heartbeats. A KV
+error or invalid/future timestamp maps to
+`unknown`; stale records map to `offline`.
 
 The live MCP check on 2026-12-21 returned the Windows agent online in
 `presence_only` mode with remote commands disabled. The approved
@@ -60,6 +68,7 @@ rehearsal. Installed hashes matched the candidate, `config.json` was preserved,
 and the four limited tasks were restarted. Live ping and `get_system_info`
 passed afterward. A follow-up task-state request reported the three polling
 agents Running and Presence Ready; the file list and resource retry completed.
-No production outage was induced. The health contract fixture passed 10/10
-policy checks. The public health inventory is now current, but live freshness
-and outage recovery remain unqualified.
+No production outage was induced. The health policy fixture passed 10/10 and
+the heartbeat freshness fixture passed 12/12. A five-minute non-disruptive
+canary observation returned seven online samples, age 0–121 seconds, and zero
+HTTP errors. Production outage and recovery behavior remain open.

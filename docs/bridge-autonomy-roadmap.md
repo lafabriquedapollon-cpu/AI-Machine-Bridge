@@ -79,9 +79,10 @@ M2.
 
 **Status: local retry/backoff and structured event support are implemented
 and installed. Live ping, `get_system_info`, task state and authorized-file
-listing and PC resources succeeded. The public `/health` capability inventory
-now matches the bounded deployed actions and write scope; live freshness in
-`/health` and outage soak remain unqualified.**
+listing and PC resources succeeded. A1 freshness is deployed at 5%; seven
+canonical `/health` samples over a little more than five minutes were online,
+with heartbeat ages of 0–121 seconds and no HTTP errors. Outage recovery
+remains unqualified.**
 
 - Preserve the J1-D folder and size/type bounds.
 - Add bounded health and freshness evidence, structured failure categories,
@@ -104,7 +105,7 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: v39/v40 are active at 95/5. Draft preparation/audit is atomic, the
+**Status: v39/v42 are active at 95/5. Draft preparation/audit is atomic, the
 shared outstanding-job cap matches the agent cadence, and one hash-bound
 create plus read-back completed with matching audit evidence. Local contract
 fixtures pass. Production concurrency/restart qualification remains open.**

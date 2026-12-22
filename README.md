@@ -1,6 +1,6 @@
 # AI Machine Bridge
 
-Status reviewed: 2026-12-21. This public repository contains maintained
+Status reviewed: 2026-12-22. This public repository contains maintained
 Windows controls and synthetic fixtures. Private agent sources and production
 credentials are kept owner-local.
 
@@ -28,19 +28,22 @@ The deployed Worker source was reviewed read-only. Its Workspace and
 maintenance queues enforce device binding, expiry, per-requester limits,
 signatures, nonce replay rejection and result validation. Workspace drafts and
 audit entries use an atomic D1 batch; unexpired Workspace jobs have a shared
-one-job cap matching the agent's poll cadence. The Worker deployment sends 95%
-of traffic to version 37 and 5% to version 38. Live checks on
-2026-12-21 confirmed presence, system information, all four task states, PC
+one-job cap matching the agent's poll cadence. The current Worker deployment
+sends 95% of traffic to v39 and 5% to the A1 freshness candidate v42. Live
+checks on 2026-12-21 confirmed presence, system information, all four task states, PC
 resources and the authorized-file listing. On 2026-12-22, a hash-bound
 Workspace create and read-back completed with the expected file hashes. The
 resource result showed 4.9 GB free on C:, which is insufficient for a full
 system backup.
-These are point-in-time reads; continuous freshness and production outage
-recovery remain unqualified.
+The 5% A1 candidate returned `online` in seven samples over a little more than
+five minutes, with heartbeat age between 0 and 121 seconds and no HTTP errors.
+This non-disruptive observation does not qualify outage recovery.
 
-The public `/health` response now reports the bounded Workspace create policy
-and maintenance telemetry catalog without PC-specific data. Live agent
-freshness remains in authenticated presence checks. See
+The public `/health` response reports the bounded Workspace create policy and
+maintenance telemetry catalog without PC-specific data. The v42 canary adds a
+bounded `agent_presence` status, last heartbeat timestamp, age and seven-minute
+freshness window; KV read failure returns `unknown`. The 95% v39 response is
+still static while the canary is evaluated. See
 [`docs/a0-runtime-inventory.md`](docs/a0-runtime-inventory.md),
 [`docs/a1-reliability.md`](docs/a1-reliability.md), and
 [`docs/a2-live-policy-audit.md`](docs/a2-live-policy-audit.md) for the dated
@@ -49,7 +52,8 @@ evidence and qualification gaps.
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
 same-PC restore rehearsal. Atomic Workspace versions v39 and v40 were derived
-from exact active v37 and v38 sources and deployed at the existing 95/5 split.
+from exact active v37 and v38 sources. Version v42 adds health freshness and
+replaces v40 in the 5% canary; v39 remains at 95%.
 Their D1-batch logic passed local Node and SQLite checks; post-deployment ping,
 system-info and Workspace-list checks completed. The hash-bound Workspace
 proof file was created and read back successfully after the user approved its
