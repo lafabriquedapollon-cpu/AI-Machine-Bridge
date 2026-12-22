@@ -37,7 +37,10 @@ resource result showed 4.9 GB free on C:, which is insufficient for a full
 system backup.
 The 5% A1 candidate returned `online` in seven samples over a little more than
 five minutes, with heartbeat age between 0 and 121 seconds and no HTTP errors.
-This non-disruptive observation does not qualify outage recovery.
+In a controlled Presence-only interruption, it returned `offline` at age 443
+seconds. After re-enabling and starting Presence, `/health` returned online;
+the MCP ping converged about 90 seconds later. The other three agents remained
+running, and the approved `get_system_info` read succeeded after recovery.
 
 The public `/health` response reports the bounded Workspace create policy and
 maintenance telemetry catalog without PC-specific data. The v42 canary adds a

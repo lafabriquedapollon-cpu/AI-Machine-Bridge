@@ -52,9 +52,11 @@ current bounded tool catalog, explicit create-only Workspace write policy and
 The v42 5% canary returned `agent_presence` with `status: online`, a last
 heartbeat timestamp and a 420-second freshness window. Seven candidate
 responses over a little more than five minutes showed ages from 0 to 121
-seconds with no HTTP errors. The summary omitted the device ID and hostname.
-This is a short non-disruptive health observation; it does not establish
-outage recovery.
+seconds with no HTTP errors. A controlled Presence-only interruption produced
+`offline` at age 443 seconds; after Presence restarted, `/health` returned
+`online` and MCP ping converged about 90 seconds later. The summary omitted the
+device ID and hostname. This does not qualify Worker/D1 restart or queue outage
+recovery.
 
 ## Open resilience issues
 

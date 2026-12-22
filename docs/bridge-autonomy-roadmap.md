@@ -77,12 +77,14 @@ M2.
 
 ### A1 — Reliable read-only service
 
-**Status: local retry/backoff and structured event support are implemented
-and installed. Live ping, `get_system_info`, task state and authorized-file
-listing and PC resources succeeded. A1 freshness is deployed at 5%; seven
-canonical `/health` samples over a little more than five minutes were online,
-with heartbeat ages of 0–121 seconds and no HTTP errors. Outage recovery
-remains unqualified.**
+**Status: A1 freshness qualification passed at the 5% canary. Local
+retry/backoff, structured events and bounded health freshness are implemented.
+Seven canary `/health` samples over a little more than five
+minutes were online, with ages of 0–121 seconds and no HTTP errors. A
+controlled Presence-only interruption reported offline at age 443 seconds;
+after restart, `/health` returned online and the MCP ping converged about 90
+seconds later. The other three agents stayed running and `get_system_info`
+succeeded after recovery. Queue/D1 outage recovery remains under A3.**
 
 - Preserve the J1-D folder and size/type bounds.
 - Add bounded health and freshness evidence, structured failure categories,
@@ -95,10 +97,11 @@ remains unqualified.**
 - Each polling agent has bounded exponential retry delays and categorized
   structured events; logs rotate at 256 KiB and omit exception messages. The
   updated sources are installed into the existing owner-local runtime. Local
-  failure-path tests are synthetic; no production outage was induced.
-- See [`a1-reliability.md`](a1-reliability.md) for retry timing, event fields
-  and local qualification scope. Live freshness and outage recovery still need
-  qualification.
+  failure-path tests cover network and local errors; the Presence-only offline
+  and recovery transition was also observed live.
+- See [`a1-reliability.md`](a1-reliability.md) for retry timing, event fields,
+  canary evidence and observed cross-route convergence lag. Worker and D1
+  outage recovery remain A3 gates.
 
 **Exit:** stale/offline states are clear; repeated requests do not create
 unbounded work; allowed reads and denied paths have repeatable evidence.

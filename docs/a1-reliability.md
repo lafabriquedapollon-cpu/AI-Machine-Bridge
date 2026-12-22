@@ -1,11 +1,14 @@
 # A1 — Poll retry and operational events
 
-Status: retry/backoff and structured events are implemented and installed in
-the owner-local agent directory. A new health-presence contract is tested
-locally and is live at a 5% Worker canary. A little more than five minutes of
-non-disruptive canonical `/health` sampling returned seven candidate responses,
-all online, with age 0–121 seconds and no HTTP errors. No outage was induced;
-failure recovery remains unqualified.
+Status: A1 freshness qualification passed at a 5% Worker canary; retry/backoff
+and structured events are installed in the owner-local agent directory. A new
+health-presence contract is tested locally. A little more than five minutes of
+canonical `/health` sampling returned seven candidate responses, all online,
+with age 0–121 seconds and no HTTP errors. A controlled Presence-only
+interruption then crossed the freshness threshold: the canary and bridge ping
+reported offline at 443 seconds. Presence was re-enabled and started; `/health`
+returned online with a fresh heartbeat, and the ping converged to online about
+90 seconds later. The other three agents stayed enabled and running.
 
 ## Retry policy
 
@@ -36,9 +39,12 @@ keeps v39 at 95% and sends 5% to v42. The v42 health response adds only
 `agent_presence.status`, `last_heartbeat_at`, `heartbeat_age_seconds` and
 `freshness_window_seconds`; the new fields contain no device identifier or
 hostname. The sampled responses reported `online` with a 420-second freshness
-window; age ranged from 0 to 121 seconds and reset after new heartbeats. A KV
-error or invalid/future timestamp maps to
-`unknown`; stale records map to `offline`.
+window; age ranged from 0 to 121 seconds and reset after new heartbeats. During
+the controlled Presence-only interruption, age 443 seconds mapped to
+`offline`. After restart, `/health` read the new timestamp before the bridge
+ping did; the ping caught up about 90 seconds later. The observed cross-route
+lag is recorded as a convergence risk, without assuming its cause. A KV error
+or invalid/future timestamp maps to `unknown`; stale records map to `offline`.
 
 The live MCP check on 2026-12-21 returned the Windows agent online in
 `presence_only` mode with remote commands disabled. The approved
@@ -68,7 +74,10 @@ rehearsal. Installed hashes matched the candidate, `config.json` was preserved,
 and the four limited tasks were restarted. Live ping and `get_system_info`
 passed afterward. A follow-up task-state request reported the three polling
 agents Running and Presence Ready; the file list and resource retry completed.
-No production outage was induced. The health policy fixture passed 10/10 and
-the heartbeat freshness fixture passed 12/12. A five-minute non-disruptive
-canary observation returned seven online samples, age 0–121 seconds, and zero
-HTTP errors. Production outage and recovery behavior remain open.
+The health policy fixture passed 10/10 and the heartbeat freshness fixture
+passed 12/12. A five-minute canary observation returned seven online samples,
+age 0–121 seconds and zero HTTP errors. A controlled Presence-only interruption
+produced offline at age 443 seconds and online after restart. No Commands,
+Files or Workspace task was stopped. The temporary task change was reversed;
+all four tasks are enabled, limited-run-level, and in their expected Ready or
+Running state. A post-recovery `get_system_info` action also completed.
