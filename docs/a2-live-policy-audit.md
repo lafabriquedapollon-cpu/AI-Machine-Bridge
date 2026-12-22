@@ -30,7 +30,7 @@ preparation batches the draft with its prepared audit. Migration
 
 The preparation SQL fixture passed 11/11, including audit-trigger rollback,
 capacity and expiry behavior and index use. The commit Node and SQLite fixtures
-passed 4/4 each.
+passed 5/5 each, including a draft at its exact expiry boundary.
 
 ## Exact active Worker versions
 

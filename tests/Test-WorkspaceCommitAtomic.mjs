@@ -10,9 +10,10 @@ const request = {
   now: 1000,
 };
 
-function makeDb({ auditFails = false, status = "draft", existingAudit = false } = {}) {
+function makeDb({ auditFails = false, status = "draft", existingAudit = false, expiresAt = 1500 } = {}) {
   const state = {
     status,
+    expiresAt,
     audit: existingAudit ? [{ id: request.id, actor: request.actor, action: "submitted", hash: request.hash }] : [],
     batches: 0,
   };
@@ -28,6 +29,7 @@ function makeDb({ auditFails = false, status = "draft", existingAudit = false } 
         assert.equal(statements.length, 2);
         const [transition, audit] = statements;
         const transitionOk = state.status === "draft" &&
+          state.expiresAt > transition.values[3] &&
           transition.values[0] === request.id && transition.values[1] === request.device &&
           transition.values[2] === request.actor && transition.values[4] === request.hash;
         if (transitionOk) state.status = "pending";
@@ -79,4 +81,12 @@ function makeDb({ auditFails = false, status = "draft", existingAudit = false } 
   assert.equal(state.audit.length, 0);
 }
 
-console.log("4/4 PASS: workspace audit and pending transition share an atomic D1 batch");
+{
+  const { db, state } = makeDb({ expiresAt: request.now });
+  const result = await commitWorkspaceDraft(db, request.device, request.actor, request.id, request.hash, request.now);
+  assert.deepEqual(result, { ok: false, status: "expired_already_submitted_or_hash_mismatch" });
+  assert.equal(state.status, "draft");
+  assert.equal(state.audit.length, 0);
+}
+
+console.log("5/5 PASS: workspace audit, expiry and pending transition share an atomic D1 batch");

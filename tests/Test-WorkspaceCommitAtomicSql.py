@@ -89,4 +89,9 @@ db = database()
 check(commit(db, digest="b" * 64) == (0, 0), "hash mismatch changes neither state nor audit")
 check(db.execute("SELECT status FROM workspace_jobs").fetchone()[0] == "draft", "hash mismatch leaves the draft intact")
 
-print("4/4 PASS: SQLite transaction and deployed Workspace schema constraints")
+db = database()
+check(commit(db, now=1500) == (0, 0), "expired draft cannot be committed")
+check(db.execute("SELECT status FROM workspace_jobs").fetchone()[0] == "draft", "expired draft remains unchanged")
+check(db.execute("SELECT COUNT(*) FROM workspace_audit").fetchone()[0] == 0, "expired draft creates no submitted audit")
+
+print("5/5 PASS: SQLite transaction and deployed Workspace schema constraints")
