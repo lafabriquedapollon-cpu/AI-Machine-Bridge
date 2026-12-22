@@ -108,7 +108,7 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: v39/v42 are active at 95/5. Draft preparation/audit is atomic, the
+**Status: v39/v43 are active at 95/5. Draft preparation/audit is atomic, the
 shared outstanding-job cap matches the agent cadence, and one hash-bound
 create plus read-back completed with matching audit evidence. Local contract
 fixtures pass. Production concurrency/restart qualification remains open.**

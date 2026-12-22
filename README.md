@@ -29,7 +29,8 @@ maintenance queues enforce device binding, expiry, per-requester limits,
 signatures, nonce replay rejection and result validation. Workspace drafts and
 audit entries use an atomic D1 batch; unexpired Workspace jobs have a shared
 one-job cap matching the agent's poll cadence. The current Worker deployment
-sends 95% of traffic to v39 and 5% to the A1 freshness candidate v42. Live
+sends 95% of traffic to v39 and 5% to the A2 read-integrity candidate v43.
+Live
 checks on 2026-12-21 confirmed presence, system information, all four task states, PC
 resources and the authorized-file listing. On 2026-12-22, a hash-bound
 Workspace create and read-back completed with the expected file hashes. The
@@ -43,7 +44,7 @@ the MCP ping converged about 90 seconds later. The other three agents remained
 running, and the approved `get_system_info` read succeeded after recovery.
 
 The public `/health` response reports the bounded Workspace create policy and
-maintenance telemetry catalog without PC-specific data. The v42 canary adds a
+maintenance telemetry catalog without PC-specific data. The v43 canary adds a
 bounded `agent_presence` status, last heartbeat timestamp, age and seven-minute
 freshness window; KV read failure returns `unknown`. The 95% v39 response is
 still static while the canary is evaluated. See
@@ -55,8 +56,9 @@ evidence and qualification gaps.
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
 same-PC restore rehearsal. Atomic Workspace versions v39 and v40 were derived
-from exact active v37 and v38 sources. Version v42 adds health freshness and
-replaces v40 in the 5% canary; v39 remains at 95%.
+from exact active v37 and v38 sources. Version v43 retains health freshness
+and adds Workspace read byte-count and SHA-256 verification; v39 remains at
+95%.
 Their D1-batch logic passed local Node and SQLite checks; post-deployment ping,
 system-info and Workspace-list checks completed. The hash-bound Workspace
 proof file was created and read back successfully after the user approved its

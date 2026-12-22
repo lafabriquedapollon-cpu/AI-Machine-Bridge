@@ -34,8 +34,10 @@ unknown failure. The public `/health` response was checked directly after
 deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede`. It now reports the bounded
 presence, authorized-file, maintenance and Workspace tool names; states that
 Workspace writes require exact hash-bound confirmation; and reports no host or
-credential details. The later A1 deployment `0ff6c625-ad5f-456c-a36f-643f484c9939`
-keeps v39 at 95% and sends 5% to v42. The v42 health response adds only
+credential details. The A1 deployment `0ff6c625-ad5f-456c-a36f-643f484c9939`
+kept v39 at 95% and sent 5% to v42. Current A2 deployment
+`72fb8d58-d370-4c27-b0a9-3c649b68fdfe` keeps v39 at 95% and sends 5% to v43,
+which carries the same health response. The v42/v43 health response adds only
 `agent_presence.status`, `last_heartbeat_at`, `heartbeat_age_seconds` and
 `freshness_window_seconds`; the new fields contain no device identifier or
 hostname. The sampled responses reported `online` with a 420-second freshness

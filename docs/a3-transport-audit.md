@@ -1,6 +1,6 @@
 # A3 - Worker transport source audit
 
-Status: v39/v42 run at 95/5 with atomic preparation, one-job backpressure, a
+Status: v39/v43 run at 95/5 with atomic preparation, one-job backpressure, a
 read-result contract matching the installed Workspace agent and a bounded
 health-presence canary. One bounded create/read-back and a short non-disruptive
 health observation completed. Production concurrency, restart, expiry-race and
@@ -29,16 +29,17 @@ on a separate count followed by a write.
 The installed Windows reader returns five fields: `ok`, `filename`, `content`,
 `size_bytes` and `file_sha256`. The previous Worker validator required four and
 rejected this otherwise valid result. v39/v40 now validate all five fields.
-The Node read-result fixture passed 6/6 valid and malformed contract cases.
+The Node read-result fixture passed 8/8 valid and malformed contract cases,
+including byte-count and content-hash mismatches.
 The health contract fixture passed 10/10 policy checks. SQLite fixtures passed
 11/11 admission, rollback, expiry and query-plan cases, including 24
 simultaneous local producers racing for the one-job capacity.
 
 ## Live qualification
 
-Deployment `0ff6c625-ad5f-456c-a36f-643f484c9939` is v39 at 95% and v42 at 5%.
-v42 adds a small presence module and a `/health` field; its binding shape
-matches v39. Exact module SHA-256 values are recorded in
+Deployment `72fb8d58-d370-4c27-b0a9-3c649b68fdfe` is v39 at 95% and v43 at 5%.
+v43 preserves A1's presence module and adds read byte-count/SHA-256 checks; its
+binding shape matches v39. Exact module SHA-256 values are recorded in
 [`a2-live-policy-audit.md`](a2-live-policy-audit.md).
 
 The approved proof create completed with matching prepared, submitted and
@@ -49,7 +50,7 @@ expected 103-byte UTF-8 content. The public `/health` endpoint returned the
 current bounded tool catalog, explicit create-only Workspace write policy and
 `remote_shell:false`, without host-specific fields.
 
-The v42 5% canary returned `agent_presence` with `status: online`, a last
+The v43 5% canary returned `agent_presence` with `status: online`, a last
 heartbeat timestamp and a 420-second freshness window. Seven candidate
 responses over a little more than five minutes showed ages from 0 to 121
 seconds with no HTTP errors. A controlled Presence-only interruption produced
