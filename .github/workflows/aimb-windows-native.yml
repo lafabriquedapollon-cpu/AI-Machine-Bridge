@@ -55,6 +55,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Workspace commit SQL fixture failed' }
           node (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-WorkspaceCommitAtomic.mjs')
           if ($LASTEXITCODE -ne 0) { throw 'Workspace commit mock fixture failed' }
+          node (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-WorkspaceReadResultContract.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace read result contract fixture failed' }
+          node (Join-Path $env:GITHUB_WORKSPACE 'tests/Test-BridgeHealthContract.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge health contract fixture failed' }
 
       - name: Real Windows file lifecycle
         shell: powershell

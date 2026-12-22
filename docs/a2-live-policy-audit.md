@@ -1,69 +1,69 @@
 # A2 - Production Workspace policy audit
 
-Status: Cloudflare Worker and D1 source review on 2026-12-21. Post-deployment
-ping, system information and Workspace listing succeeded. No Workspace create
-was confirmed or executed.
+Status: one hash-bound Workspace create and a later read-back completed on
+2026-12-22. The confirmation used the exact prepared filename, content and
+request hash. This proves that narrow create/read path; the wider production
+contract suite remains incomplete.
 
 ## Observed controls
 
 - Workspace endpoints admit `list_workspace_files`, `read_workspace_text` and
   `create_workspace_text`. Requests and results are device and version bound,
-  use a short timestamp window, RSA signature authentication and one-time
-  nonces.
-- Read/list jobs are bound to the authenticated requester and device, expire,
-  and are limited to eight jobs per requester per minute. The active Worker
-  also conditionally admits only one outstanding Workspace draft, pending or
-  leased jobs across all requesters.
-- Create preparation makes a five-minute draft with filename/content hash and
-  a prepared audit entry. The client contract requires separate confirmation
-  bound to request id and hash. The Windows agent uses create-new semantics to
-  refuse overwrites; content is capped at 4 KiB.
-- Result validation checks the returned filename and hash against the stored
-  row. The queue records prepared, submitted and completed audit events.
-- The live `workspace_jobs` schema permits only `draft`, `pending`, `leased`,
-  `done`, `cancelled` and `expired`.
+  signed and protected by one-time nonces.
+- Read/list requests are limited to eight per requester per minute. The active
+  Worker admits only one unexpired Workspace draft, pending or leased job at a
+  time. This matches the installed agent's 60-second poll interval and the
+  90-second read-job TTL.
+- Create drafts bind filename, content and hash for five minutes. The agent
+  uses create-new semantics and refuses overwrites; content is capped at 4 KiB.
+- D1 records `prepared`, `submitted` and `completed` events. The live job schema
+  permits `draft`, `pending`, `leased`, `done`, `cancelled` and `expired`.
 
-## Atomic commit and preparation
+## Atomicity and backpressure
 
-`src/workspace-commit-atomic.mjs` uses a D1 batch with two statements: a
-guarded draft-to-pending update and a matching submitted-audit insertion. A
-`NOT EXISTS` guard prevents replay from adding a duplicate audit. Node and
-in-memory SQLite fixtures passed 4/4 each, including rollback if audit
-insertion fails.
+`src/workspace-commit-atomic.mjs` models the D1 batch that transitions a draft
+and inserts its submitted audit. `src/workspace-admission-atomic.mjs` records
+the production admission SQL: conditional inserts enforce the one-job cap, and
+preparation batches the draft with its prepared audit. Migration
+`0001_workspace_admission_index.sql` adds the status/expiry index; production
+`EXPLAIN QUERY PLAN` confirmed that the count uses it.
 
-`src/workspace-admission-atomic.mjs` records the admission SQL used in the
-Worker. Draft insertion and its prepared audit share one D1 batch. Read-job
-and draft admission use one conditional `INSERT ... SELECT` whose count covers
-only unexpired drafts, pending jobs and leased jobs. A full queue returns
-`queue_full`. Migration `0001_workspace_admission_index.sql` adds a composite
-status/expiry index for the admission count; production `EXPLAIN QUERY PLAN`
-confirmed the covering index is used. SQLite fixtures passed 10/10 cases, covering audit-trigger rollback,
-the shared one-job cap and exclusion of expired rows.
+The preparation SQL fixture passed 11/11, including audit-trigger rollback,
+capacity and expiry behavior and index use. The commit Node and SQLite fixtures
+passed 4/4 each.
 
 ## Exact active Worker versions
 
-The current active deployment is `79e05233-0927-408b-b622-af92be4c4670`:
-95% to v35 `91d71036-48ea-4006-9747-e403a5134d7d`, 5% to v36
-`1a6c577b-ecb6-4ee3-b41e-51329b75fdde`. Both derive from exact deployed
-v33/v34 sources. Only `worker.js` changed; every other module and binding was
-retained. Bindings, including the secret binding, were inherited from each
-exact base version.
+Deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede` sends 95% to v39
+`7560be17-c0e7-4bb9-87f6-4da48cc964da` and 5% to v40
+`4005cc0c-3bcc-4022-81d5-101e14215516`. Both derive from v37/v38. Only
+`worker.js` changed; all other modules and bindings were preserved.
 
-- v35 `worker.js` SHA-256:
-  `113462753563c1f54ea4d508441ea372296f140c1f8655988abef313dd8b43ce`
-- v36 `worker.js` SHA-256:
-  `8d0edd99f1c399b7f9c2f3121426f1c29a75320f24922e63c639525d3178e48f`
+- v39 `worker.js` SHA-256:
+  `85f97a93d1830b49fcf4502bb53e71ef30bf71218ef270cb7b62d2d79fda1153`
+- v40 `worker.js` SHA-256:
+  `044dfd19179200351091573445c8374542e6e5461dcd7ffcf076602c301e587c`
 
-The previous v33/v34 deployment remains available as rollback.
+The change accepts the five-field signed read result returned by the installed
+Windows agent, including its file hash, and corrects the public `/health`
+capability inventory. It returns only static policy data, no host state or
+credentials. The previous v37/v38 deployment remains available as rollback.
 
-## Live qualification gap
+## Bounded production proof
 
-The Workspace read-only listing completed after deployment. Two previous
-owner-confirmation proof attempts expired without writing a file; their draft
-rows and prepared audit records remain historical and do not prove execution.
-The exact filename, content and SHA-256 still require owner confirmation before
-the create-only commit tool can be called.
+The owner-approved file `AIMB_AUTONOMY_PROOF_20261221.txt` was created at
+103 UTF-8 bytes. Its request hash, over filename, newline and content, is
+`07b3a3929ec284830a5768a67b66233d245b88187cf39ef95ec17d7f12c6736a`.
+D1 recorded `prepared`, `submitted` and `completed` with that same hash and the
+agent returned `created: true`.
 
-Keep A2 open until one bounded create proves hash-bound confirmation and audit
-evidence. Preparation and commit audit fixes and the global queue cap are
-active at the existing 95/5 traffic split.
+The first read attempt exposed a contract mismatch: the agent returned a
+`file_sha256` field that the Worker rejected. v37/v38 corrected the validator.
+A subsequent read completed and returned the exact content, size 103 and
+file-content SHA-256
+`77f3f04f44031a2d15d1745e814a1c7d475da11b02e9370c29fc5e08ec2865cb`.
+An independent local UTF-8 SHA-256 calculation matched both the file-content
+hash and the separately bound request hash.
+
+A2 still needs wider replay, timeout, malformed-input, refusal and recovery
+qualification before it can be closed.

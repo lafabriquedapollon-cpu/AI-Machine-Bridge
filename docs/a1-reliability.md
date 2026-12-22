@@ -1,8 +1,10 @@
 # A1 — Poll retry and operational events
 
-Status: implemented, installed into the existing owner-local agent directory,
-and passed initial live read-only checks. Failure retry paths have synthetic
-coverage; a production outage soak remains unqualified.
+Status: implemented and installed in the owner-local agent directory. The
+public `/health` response now lists the bounded capabilities and explicit
+create-only Workspace policy without host-specific data. Failure retry paths
+have synthetic coverage; live freshness and a production outage soak remain
+unqualified.
 
 ## Retry policy
 
@@ -24,12 +26,11 @@ contents. Active logs rotate at 256 KiB to one `.previous` file.
 
 Categories include network timeout/unavailable, remote authentication/rate
 limit/server/request rejection, local access denial/not found, invalid data and
-unknown failure. The public `/health` response was checked directly: it reports
-J1-D actions only (`get_system_info`, `list_authorized_files`,
-`read_authorized_text`) and `write_allowed=false`, while the deployed MCP
-catalog/source also exposes the bounded Workspace create flow and three
-maintenance telemetry tools. It also omits agent freshness. Treat this health
-payload as stale/incomplete for the deployed capability set.
+unknown failure. The public `/health` response was checked directly after
+deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede`. It now reports the bounded
+presence, authorized-file, maintenance and Workspace tool names; states that
+Workspace writes require exact hash-bound confirmation; and reports no host or
+credential details. It remains static and does not report live agent freshness.
 
 The live MCP check on 2026-12-21 returned the Windows agent online in
 `presence_only` mode with remote commands disabled. The approved
@@ -59,6 +60,6 @@ rehearsal. Installed hashes matched the candidate, `config.json` was preserved,
 and the four limited tasks were restarted. Live ping and `get_system_info`
 passed afterward. A follow-up task-state request reported the three polling
 agents Running and Presence Ready; the file list and resource retry completed.
-No production outage was induced.
-The `/health` summary still needs a reviewed Worker change before broad release
-qualification.
+No production outage was induced. The health contract fixture passed 10/10
+policy checks. The public health inventory is now current, but live freshness
+and outage recovery remain unqualified.

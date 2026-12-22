@@ -29,16 +29,18 @@ maintenance queues enforce device binding, expiry, per-requester limits,
 signatures, nonce replay rejection and result validation. Workspace drafts and
 audit entries use an atomic D1 batch; unexpired Workspace jobs have a shared
 one-job cap matching the agent's poll cadence. The Worker deployment sends 95%
-of traffic to version 35 and 5% to version 36. Live checks on
+of traffic to version 37 and 5% to version 38. Live checks on
 2026-12-21 confirmed presence, system information, all four task states, PC
-resources and the authorized-file listing. The resource result showed 4.9 GB
-free on C:, which is insufficient for a full system backup.
+resources and the authorized-file listing. On 2026-12-22, a hash-bound
+Workspace create and read-back completed with the expected file hashes. The
+resource result showed 4.9 GB free on C:, which is insufficient for a full
+system backup.
 These are point-in-time reads; continuous freshness and production outage
 recovery remain unqualified.
 
-The public `/health` response still reports the smaller J1-D action list and
-`write_allowed=false`; it omits the deployed Workspace/maintenance catalog and
-agent freshness. Treat that response as an incomplete status summary. See
+The public `/health` response now reports the bounded Workspace create policy
+and maintenance telemetry catalog without PC-specific data. Live agent
+freshness remains in authenticated presence checks. See
 [`docs/a0-runtime-inventory.md`](docs/a0-runtime-inventory.md),
 [`docs/a1-reliability.md`](docs/a1-reliability.md), and
 [`docs/a2-live-policy-audit.md`](docs/a2-live-policy-audit.md) for the dated
@@ -46,12 +48,12 @@ evidence and qualification gaps.
 
 The A1 retry/backoff and structured-event changes are installed in the
 owner-local agent directory after a DPAPI-encrypted runtime backup and isolated
-same-PC restore rehearsal. Atomic Workspace versions v35 and v36 were derived
-from exact active v33 and v34 sources and deployed at the existing 95/5 split.
+same-PC restore rehearsal. Atomic Workspace versions v39 and v40 were derived
+from exact active v37 and v38 sources and deployed at the existing 95/5 split.
 Their D1-batch logic passed local Node and SQLite checks; post-deployment ping,
-system-info and Workspace-list checks completed. Two hash-bound Workspace
-proof attempts expired before confirmation; no proof file has been written.
-The exact create still requires owner confirmation. Full
+system-info and Workspace-list checks completed. The hash-bound Workspace
+proof file was created and read back successfully after the user approved its
+exact filename, content and hash. Full
 encrypted Windows backup, isolated system recovery and a production outage
 soak remain unqualified. Broad remote maintenance remains unadmitted.
 

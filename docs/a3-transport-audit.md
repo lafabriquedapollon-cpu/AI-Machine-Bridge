@@ -1,58 +1,60 @@
 # A3 - Worker transport source audit
 
-Status: v31/v32 source was reviewed. v35/v36 now run at the same 95/5 split
-with atomic preparation and global admission control. Post-deployment
-read-only presence, system information and Workspace listing succeeded. This
-does not qualify Workspace create execution, concurrency, restart or soak.
+Status: v39/v40 run at 95/5 with atomic preparation, one-job backpressure, a
+read-result contract matching the installed Workspace agent and a corrected
+public health capability inventory. One bounded create and read-back
+completed. Production concurrency, restart, expiry-race and soak qualification
+remain open.
 
 ## Observed Workspace transport behavior
 
 - Requests are bounded JSON and match the configured device and agent version.
-- The Worker verifies the RSA signature and inserts each nonce once; duplicate
-  nonces are rejected.
-- One oldest pending job is selected per poll. A conditional D1 update moves
-  it from pending to leased only while it remains pending and unexpired.
-- Results must match the action allowlist and stored filename/hash/size
-  constraints. A conditional update accepts results only for an unexpired
-  leased job, then acknowledges it once.
-- Read jobs expire and are capped at eight per requester per minute. A
-  conditional insert also caps unexpired Workspace drafts, pending and leased
-  jobs at one across requesters, matching the agent's 60-second polling cadence
-  and the 90-second job TTL. Full admission returns `queue_full`.
+- The Worker verifies signatures and inserts each nonce once; duplicate nonces
+  are rejected.
+- The agent polls once per minute. The Worker leases one oldest pending job,
+  and accepts a result only for an unexpired lease.
+- The Workspace table expires read jobs after 90 seconds and create drafts
+  after 300 seconds. The shared admission cap is one unexpired draft, pending
+  or leased job. The queue returns `queue_full` when occupied.
+- The count query uses `idx_workspace_admission_status_expiry`; D1's query plan
+  showed a covering-index search on status and expiry.
 
-## Verified atomic commit, preparation and admission
+## Failure-atomic writes and result validation
 
-The live D1 schema constrains Workspace states to `draft`, `pending`, `leased`,
-`done`, `cancelled` and `expired`. Commit uses a guarded draft-to-pending
-transition batched with the submitted-audit insert. Preparation batches the
-hash-bound draft insert with its prepared-audit insert. If the audit insert
-fails, D1 rolls back the job insert. A `NOT EXISTS` guard prevents duplicate
-submitted audit events on commit replay.
+Preparation batches draft insertion with its `prepared` audit. Commit batches
+the guarded draft-to-pending transition with its `submitted` audit. The
+one-job capacity check is part of each conditional insert, so it does not rely
+on a separate count followed by a write.
 
-Node and in-memory SQLite fixtures passed 4/4 each for commit. The preparation
-SQL fixture passed 10/10 cases, including audit-trigger rollback, the one-job
-shared ceiling, expired-row exclusion and query-plan use of
-the covering status/expiry index. The same index was applied to production D1
-and verified by `EXPLAIN QUERY PLAN`.
+The installed Windows reader returns five fields: `ok`, `filename`, `content`,
+`size_bytes` and `file_sha256`. The previous Worker validator required four and
+rejected this otherwise valid result. v39/v40 now validate all five fields.
+The Node read-result fixture passed 6/6 valid and malformed contract cases.
+The health contract fixture passed 10/10 policy checks. SQLite fixtures passed
+11/11 admission, rollback, expiry and query-plan cases, including 24
+simultaneous local producers racing for the one-job capacity.
 
-Cloudflare version-specific retrieval confirmed v35/v36 differ from their
-respective v33/v34 bases only in `worker.js`, changing the capacity from 32 to
-one outstanding job. All other modules and bindings were preserved. Deployment
-`79e05233-0927-408b-b622-af92be4c4670` is v35 at 95% and v36 at 5%. A
-post-deployment Workspace listing completed, but no live create has been
-committed.
+## Live qualification
+
+Deployment `14f4e94d-53bb-4a23-8153-e6c85f9bfede` is v39 at 95% and v40 at 5%.
+They derive from v37/v38 and differ only in `worker.js`; bindings and other
+modules were preserved. Exact module SHA-256 values are recorded in
+[`a2-live-policy-audit.md`](a2-live-policy-audit.md).
+
+The approved proof create completed with matching prepared, submitted and
+completed audits. The initial read returned `remote_request_rejected` because
+of the four-versus-five-field bug. After deployment, a new read completed and
+its returned file-content SHA-256 matched an independent local hash of the
+expected 103-byte UTF-8 content. The public `/health` endpoint returned the
+current bounded tool catalog, explicit create-only Workspace write policy and
+`remote_shell:false`, without host-specific fields.
 
 ## Open resilience issues
 
-- Production stress testing has not exercised concurrent admission at the
-  one-job cap.
-- Fairness and observed saturation behavior remain unqualified.
-- No concurrent producer, Worker restart, D1 failure, expiry race or soak case
-  was exercised against production.
-- The Workspace create confirmation path has not been exercised with a
-  confirmed write. Two previous hash-bound proof drafts expired without writing
-  a file.
+- No concurrent producer or queue saturation test has run against production.
+- Worker restart, D1 failure, lease expiry race, fairness and a bounded soak
+  have not been qualified in production.
+- The first read failure and corrected retry demonstrate recovery from this
+  validator mismatch, but do not qualify recovery from Worker/D1 outages.
 
-Preparation and commit audit transitions are failure-atomic, and global
-backpressure is specified and locally tested. Keep A3 open until production
-restart, concurrency, expiry and stale-job cases have repeatable evidence.
+Keep A3 open until those production resilience cases have repeatable evidence.

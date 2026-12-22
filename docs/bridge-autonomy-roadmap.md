@@ -79,9 +79,9 @@ M2.
 
 **Status: local retry/backoff and structured event support are implemented
 and installed. Live ping, `get_system_info`, task state and authorized-file
-listing and PC resources succeeded. The
-deployed `/health` report is stale/incomplete, and outage soak/freshness
-remain unqualified.**
+listing and PC resources succeeded. The public `/health` capability inventory
+now matches the bounded deployed actions and write scope; live freshness in
+`/health` and outage soak remain unqualified.**
 
 - Preserve the J1-D folder and size/type bounds.
 - Add bounded health and freshness evidence, structured failure categories,
@@ -96,18 +96,18 @@ remain unqualified.**
   updated sources are installed into the existing owner-local runtime. Local
   failure-path tests are synthetic; no production outage was induced.
 - See [`a1-reliability.md`](a1-reliability.md) for retry timing, event fields
-  and local qualification scope. The health payload needs a reviewed Worker
-  change after the M2 recovery and installation gates.
+  and local qualification scope. Live freshness and outage recovery still need
+  qualification.
 
 **Exit:** stale/offline states are clear; repeated requests do not create
 unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: v35/v36 are active at 95/5. Draft preparation/audit is now atomic,
-and one conditional D1 insert enforces a shared cap of one outstanding
-Workspace jobs. Local SQLite fixtures pass. No Workspace create has been
-confirmed; previous proof drafts expired without writing a file.**
+**Status: v39/v40 are active at 95/5. Draft preparation/audit is atomic, the
+shared outstanding-job cap matches the agent cadence, and one hash-bound
+create plus read-back completed with matching audit evidence. Local contract
+fixtures pass. Production concurrency/restart qualification remains open.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded
@@ -123,10 +123,11 @@ input, refusal, and recovery; live use is opt-in and auditable.
 
 ### A3 — Queue and transport resilience
 
-**Status: commit and draft-preparation audits are failure-atomic, and the
-one-job global backpressure guard is active in both Worker versions. Local
-fixtures cover cap, expiry, and audit rollback. Production concurrency,
-restart, D1-failure, and expiry-race qualification remain open.**
+**Status: commit and draft-preparation audits are failure-atomic, the
+one-job global backpressure guard is active, and the Workspace read-result
+contract now matches the installed agent. A production create and read-back
+completed. Production concurrency, restart, D1-failure, and expiry-race
+qualification remain open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,
@@ -171,7 +172,9 @@ an isolated VM. A failed gate keeps the capability disabled.
 
 ### A6 — Autonomy release gate
 
-**Status: not started.**
+**Status: staging soak and release admission not started. A single bounded
+production create/read-back is evidence for that narrow operation, not a
+soak or release qualification.**
 
 - Run a private staging soak with bounded workload, monitoring, rate limits,
   human-readable status, revocation, and owner-controlled pause/resume.

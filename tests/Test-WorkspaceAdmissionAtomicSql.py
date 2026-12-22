@@ -2,6 +2,8 @@
 import json
 import re
 import sqlite3
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -21,8 +23,8 @@ INSERT_DRAFT = js_string_constant("INSERT_WORKSPACE_DRAFT_IF_CAPACITY")
 INSERT_AUDIT = js_string_constant("INSERT_PREPARED_AUDIT")
 
 
-def database():
-    db = sqlite3.connect(":memory:")
+def database(path=":memory:"):
+    db = sqlite3.connect(path, timeout=10)
     db.executescript("""
     CREATE TABLE workspace_jobs (
       id TEXT PRIMARY KEY, device_id TEXT NOT NULL, requester_sub TEXT NOT NULL,
@@ -104,4 +106,26 @@ plan = " ".join(row[3] for row in db.execute(
 check("idx_workspace_admission_status_expiry" in plan,
       "outstanding count uses the status/expiry covering index")
 
-print("10/10 PASS: atomic Workspace admission and prepare fixtures")
+with tempfile.TemporaryDirectory(prefix="aimb-workspace-admission-") as directory:
+    path = str(Path(directory) / "admission.sqlite")
+    db = database(path)
+    db.close()
+
+    def concurrent_enqueue(idx):
+        connection = sqlite3.connect(path, timeout=10)
+        try:
+            result = enqueue(connection, f"race-{idx}", now=2000)
+            connection.commit()
+            return result
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        race = list(pool.map(concurrent_enqueue, range(24)))
+    db = sqlite3.connect(path)
+    admitted_count = db.execute("SELECT COUNT(*) FROM workspace_jobs WHERE status='pending'").fetchone()[0]
+    db.close()
+    check(sum(race) == 1 and admitted_count == 1,
+          "concurrent producers cannot exceed the shared one-job cap")
+
+print("11/11 PASS: atomic Workspace admission and prepare fixtures")
