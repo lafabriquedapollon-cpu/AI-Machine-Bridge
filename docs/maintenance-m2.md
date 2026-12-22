@@ -70,3 +70,16 @@ passed 10/10 on 2026-12-21; native CI evidence remains separate and must be
 checked from its logs. The owner-local M1 v5 eleven-source snapshot and pinned
 rehearsal of the A1 work copy also passed (manifest SHA-256
 `9c61b2e639d6b8b5fda3cf44eb5b5f4f90b16d6fac258cd9724af27579c0527c`).
+
+## Current on-device capacity check (2026-12-22)
+
+The Windows resource action reports 7,940 MB total memory, 1,800 MB free, and
+16.8 GB free on C:. A local read-only volume inventory found one 256 GB
+physical SSD and no second volume. The hypervisor is present. Querying the
+Windows Sandbox and Virtual Machine Platform feature states returned an
+elevation requirement, so their installed state is unverified. This capacity
+does not provide a separate target for a full system image and isolated restore
+rehearsal. No image, VM or recovery media was created. The missing M2
+prerequisite is available local storage with enough capacity for the system
+backup and disposable restore environment, followed by verification that the
+Windows recovery feature can use it.
