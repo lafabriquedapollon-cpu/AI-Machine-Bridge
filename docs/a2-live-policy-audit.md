@@ -89,3 +89,17 @@ timeout and recovery evidence.
 
 A2 still needs wider replay, timeout, malformed-input, refusal and recovery
 qualification before it can be closed.
+
+## Current-state recheck (2026-12-23)
+
+The Cloudflare API independently returned deployment
+`72fb8d58-d370-4c27-b0a9-3c649b68fdfe` with v39 at 95% and v43 at 5%.
+Read-only D1 inspection found no rows currently retained in `workspace_jobs`.
+`workspace_audit` retains three `prepared` events, one `submitted` event and
+one `completed` event. This confirms the bounded write path left no currently
+active job; it does not add replay, refusal, timeout, recovery or load evidence.
+
+The live Bridge connector returned `UNAUTHORIZED` for both ping and scheduled
+task inspection during this recheck. No new live Windows or Workspace action
+was run. Resume version-attributed A2/A3 checks after connector
+reauthentication.
