@@ -2,9 +2,11 @@
 
 Status: v39/v44 run at 95/5 with atomic preparation, one-job backpressure, a
 read-result contract matching the installed Workspace agent and a bounded
-health-presence canary. One bounded create/read-back and a short non-disruptive
-health observation completed. Production concurrency, restart, expiry-race and
-outage soak qualification remain open.
+health-presence canary. Production two- and four-request collisions confirmed
+the cap; a new two-request collision after v44 activation again admitted one
+read and refused one with `queue_full`. Staging J1-H returned 30/30 isolated
+health checks with D1 and DO bindings present. Multi-requester fairness,
+Worker/D1 restart, expiry-race and outage soak qualification remain open.
 
 ## Observed Workspace transport behavior
 
@@ -34,6 +36,8 @@ including byte-count and content-hash mismatches.
 The health contract fixture passed 10/10 policy checks. SQLite fixtures passed
 11/11 admission, rollback, expiry and query-plan cases, including 24
 simultaneous local producers racing for the one-job capacity.
+The local PowerShell Workspace cycle fixture passed 24/24 envelope and
+acknowledgement cases; it uses no network transport.
 
 ## Live qualification
 
@@ -64,9 +68,10 @@ and do not attribute Workspace jobs.
 
 ## Open resilience issues
 
-- No concurrent producer or queue saturation test has run against production.
-- Worker restart, D1 failure, lease expiry race, fairness and a bounded soak
-  have not been qualified in production.
+- No multi-requester fairness test or burst larger than four has run against
+  production. The available connector uses one authenticated requester.
+- Worker restart, D1 failure, lease expiry race and a bounded outage soak have
+  not been qualified in production.
 - The first read failure and corrected retry demonstrate recovery from this
   validator mismatch, but do not qualify recovery from Worker/D1 outages.
 
@@ -87,3 +92,18 @@ sizes. Fairness across independent requesters, higher load, Worker/D1 restart
 recovery and outage soak remain unqualified.
 
 Keep A3 open until those production resilience cases have repeatable evidence.
+
+After v44 entered the 5% split on 2026-12-23, a new two-request production
+collision began from zero active jobs. One `list_workspace_files` call returned
+`queue_full`; the admitted request first returned `pending`, then D1 recorded
+it `done` 19 seconds after creation, before expiry. The denied request created
+no D1 job. This repeats the bounded one-job admission result on the current
+deployment, but does not attribute the request to v44 or test fairness across
+requesters.
+
+The isolated J1-H staging Worker passed 30 consecutive direct `/health`
+checks on 2026-12-23 with zero errors. Responses all reported
+`stage: j1h-isolated`, `production: false`, `d1: true`, and `do_bound: true`;
+latency ranged from 201 to 621 ms. This rechecks staging reachability and
+binding presence only. No staging jobs were admitted or run, and this is not
+an outage, restart or workload-soak result.

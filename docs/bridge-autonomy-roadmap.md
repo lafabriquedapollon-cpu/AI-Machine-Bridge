@@ -146,8 +146,11 @@ completed. After reconnecting Bridge on 2026-12-23, a controlled pair of
 concurrent production list requests produced one `queue_full` refusal and one
 completed job. A four-request burst produced three `queue_full` refusals and
 one completed job. D1 confirmed exactly two accepted jobs across both tests,
-both `done`. Fairness across requesters, restart, D1-failure and expiry-race
-qualification remain open.**
+both `done`. After v44 activation, a further two-request collision again
+produced one `queue_full` refusal and one completed job (19 seconds from
+creation). J1-H staging returned 30/30 isolated health checks with its D1 and
+DO bindings present. Fairness across requesters, restart, D1-failure and
+expiry-race qualification remain open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,
