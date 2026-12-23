@@ -1,6 +1,6 @@
 # A3 - Worker transport source audit
 
-Status: v39/v43 run at 95/5 with atomic preparation, one-job backpressure, a
+Status: v39/v44 run at 95/5 with atomic preparation, one-job backpressure, a
 read-result contract matching the installed Workspace agent and a bounded
 health-presence canary. One bounded create/read-back and a short non-disruptive
 health observation completed. Production concurrency, restart, expiry-race and
@@ -37,7 +37,8 @@ simultaneous local producers racing for the one-job capacity.
 
 ## Live qualification
 
-Deployment `72fb8d58-d370-4c27-b0a9-3c649b68fdfe` is v39 at 95% and v43 at 5%.
+The previous deployment `72fb8d58-d370-4c27-b0a9-3c649b68fdfe` was v39 at 95%
+and v43 at 5%.
 v43 preserves A1's presence module and adds read byte-count/SHA-256 checks; its
 binding shape matches v39. Exact module SHA-256 values are recorded in
 [`a2-live-policy-audit.md`](a2-live-policy-audit.md).
@@ -57,7 +58,9 @@ seconds with no HTTP errors. A controlled Presence-only interruption produced
 `offline` at age 443 seconds; after Presence restarted, `/health` returned
 `online` and MCP ping converged about 90 seconds later. The summary omitted the
 device ID and hostname. This does not qualify Worker/D1 restart or queue outage
-recovery.
+recovery. Current v44 clones v43 and adds only the `/health` version UUID; the
+live health response can identify v44, but Worker request logs remain disabled
+and do not attribute Workspace jobs.
 
 ## Open resilience issues
 

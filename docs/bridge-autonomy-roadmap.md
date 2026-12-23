@@ -84,7 +84,10 @@ minutes were online, with ages of 0–121 seconds and no HTTP errors. A
 controlled Presence-only interruption reported offline at age 443 seconds;
 after restart, `/health` returned online and the MCP ping converged about 90
 seconds later. The other three agents stayed running and `get_system_info`
-succeeded after recovery. Queue/D1 outage recovery remains under A3.**
+succeeded after recovery. On 2026-12-23, v44 added its Cloudflare Worker version
+UUID to `/health`; a 200-request sample returned v44 six times and the v39
+static response 194 times, with no HTTP errors. Deployment `8e3f0982-c13b-4ea6-ae7a-14e3c4775b0b`
+keeps v39 at 95% and v44 at 5%. Queue/D1 outage recovery remains under A3.**
 
 - Preserve the J1-D folder and size/type bounds.
 - Add bounded health and freshness evidence, structured failure categories,
@@ -108,13 +111,13 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 ### A2 — Explicit, bounded workspace jobs
 
-**Status: v39/v43 are active at 95/5. Draft preparation/audit is atomic, the
+**Status: v39/v44 are active at 95/5. Draft preparation/audit is atomic, the
 shared outstanding-job cap matches the agent cadence, and one hash-bound
 create plus read-back completed with matching audit evidence. After Bridge
 connector reauthentication on 2026-12-23, a current read-back and synthetic
 missing-file refusal also completed, with the refusal confirmed in D1. Local
 contract fixtures pass. Production concurrency/restart qualification remains
-open; Worker logs are disabled, so these requests cannot be attributed to v43.**
+open; Worker logs are disabled, so these requests cannot be attributed to v44.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded

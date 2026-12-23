@@ -36,9 +36,9 @@ The preparation SQL fixture passed 11/11, including audit-trigger rollback,
 capacity and expiry behavior and index use. The commit Node and SQLite fixtures
 passed 5/5 each, including a draft at its exact expiry boundary.
 
-## Exact active Worker versions
+## Exact Worker versions
 
-The current deployment `72fb8d58-d370-4c27-b0a9-3c649b68fdfe` sends 95% to
+The previous deployment `72fb8d58-d370-4c27-b0a9-3c649b68fdfe` sent 95% to
 v39 `7560be17-c0e7-4bb9-87f6-4da48cc964da` and 5% to v43
 `01f0a69c-1ac0-47c0-acc3-63311a8bf7bc`. v43 carries v42's bounded live
 heartbeat freshness in `/health` and verifies Workspace read byte count and
@@ -127,12 +127,24 @@ Read-only D1 inspection confirmed that exact request as
 The D1 row for the proof-file read-back is also `done`, with `result_ok: 1`,
 size 103 and the same file-content SHA-256 returned by the live tool.
 
-The deployment remains v39/v43 at 95/5 and Worker request logs are disabled,
-so neither Workspace request can be attributed to v43. This adds live
-bounded-read and refusal evidence, but does not close A2: replay, malformed
-input, timeout and recovery behavior remain open.
+At the time of these checks, the deployment was v39/v43 at 95/5 and Worker
+request logs were disabled, so neither Workspace request could be attributed
+to v43. This added live bounded-read and refusal evidence, but did not close
+A2: replay, malformed input, timeout and recovery behavior remain open.
 
 Cloudflare exposes a version URL for v43, but its exact-version `/health`
 request returned HTTP 421 `invalid_host` from the Worker's host guard. No
-allowlist or deployment change was made. A2 therefore still needs a safe way
-to attribute candidate traffic before v43 can be qualified directly.
+allowlist or deployment change was made. A2 therefore still needs request-level
+evidence to attribute Workspace jobs.
+
+## Current deployment update (2026-12-23)
+
+Deployment `8e3f0982-c13b-4ea6-ae7a-14e3c4775b0b` now sends 95% to v39 and 5%
+to v44 `6c643ee1-8434-4621-9220-8471c26fbeab`. v44 clones v43's eight modules,
+retains its seven bindings through strict inheritance and adds the
+`CF_VERSION_METADATA` binding. `/health` returned the exact v44 UUID in two
+100-request samples (one and five responses) with no HTTP errors. Cloudflare's
+percentage deployment API accepts only one or two versions, so v43 remains
+available for rollback but is no longer in the active split. Health identity
+does not identify which Worker version processed a Workspace job; request
+logs remain disabled and A2/A3 request attribution is still open.

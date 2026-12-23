@@ -92,3 +92,24 @@ produced offline at age 443 seconds and online after restart. No Commands,
 Files or Workspace task was stopped. The temporary task change was reversed;
 all four tasks are enabled, limited-run-level, and in their expected Ready or
 Running state. A post-recovery `get_system_info` action also completed.
+
+## Worker version identity canary (2026-12-23)
+
+Worker v44 adds `worker_version` to `/health`, sourced from Cloudflare's
+`CF_VERSION_METADATA.id` binding. The field is the runtime UUID of the Worker
+version serving that request and exposes no binding values, device identifier,
+or hostname. The candidate reused all eight v43 modules, preserved the seven
+existing bindings through strict inheritance (including the secret without
+reading or resending it), and added only `CF_VERSION_METADATA`.
+
+Deployment `8e3f0982-c13b-4ea6-ae7a-14e3c4775b0b` routes 95% to v39 and 5% to
+v44. The v43 version remains available for rollback; Cloudflare permits only
+one or two versions per percentage deployment, so it cannot remain in the
+active split alongside both v39 and v44. Two consecutive 100-request samples
+against the production `/health` endpoint had zero HTTP errors. The first
+returned v44's exact UUID once; the second returned it five times. The other
+194 responses had the v39 static shape. The sampled v44 identifier was
+`6c643ee1-8434-4621-9220-8471c26fbeab`, matching the uploaded version ID.
+This proves runtime attribution for the health response and the 5% canary
+configuration; it does not attribute Workspace jobs, since Worker logs remain
+disabled.
