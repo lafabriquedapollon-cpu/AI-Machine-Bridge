@@ -148,3 +148,35 @@ percentage deployment API accepts only one or two versions, so v43 remains
 available for rollback but is no longer in the active split. Health identity
 does not identify which Worker version processed a Workspace job; request
 logs remain disabled and A2/A3 request attribution is still open.
+
+## Malformed-input and delayed-result checks (2026-12-23)
+
+Three read-only requests were sent directly to the production
+`/agent/workspace/poll` endpoint: a GET, a POST with `text/plain`, and a POST
+with malformed JSON plus correctly shaped but fake auth headers. They were
+refused as `405 method_not_allowed`, `415 unsupported_media_type`, and
+`400 bad_json`. D1 then showed zero rows for the synthetic nonce and zero
+active Workspace jobs. The malformed JSON parser runs before signature
+verification; this proves the refusal path but not authenticated malformed
+agent behavior.
+
+The active v44 Worker source was inspected: it validates the agent signature,
+then executes `INSERT OR IGNORE INTO agent_nonces(nonce,seen_at)` and returns
+`409 replay` if the insert changes no row. Production D1 confirms
+`agent_nonces.nonce` is the primary key. A duplicate **signed** agent request
+was not sent: the connected Bridge tools do not expose the agent's signing
+envelope, and Worker request logs are disabled. Thus the live implementation
+and storage constraint are verified, but signed replay refusal remains a
+qualification gap.
+
+One production Workspace read, `list_workspace_files` with request ID
+`ddcc3fa3-915c-4c58-a7dd-21694771ca16`, returned `pending` after the MCP wait
+window. D1 showed it transition from `pending` to `done` with a complete result
+40 seconds after creation, before its 90-second expiry. A later status poll
+retrieved the completed read result. This confirms client timeout-to-pending
+and normal agent-poll completion for one read; it does not simulate an agent,
+Worker or D1 outage.
+
+Local A2 fixtures were rerun: read-result contract 8/8, commit transaction
+5/5, commit SQL replay/expiry checks 5/5, and admission SQL 11/11. Signed
+nonce replay and outage recovery remain open.

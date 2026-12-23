@@ -70,6 +70,12 @@ and do not attribute Workspace jobs.
 - The first read failure and corrected retry demonstrate recovery from this
   validator mismatch, but do not qualify recovery from Worker/D1 outages.
 
+On 2026-12-23, production `list_workspace_files` returned `pending` after the
+MCP wait window, then reached D1 status `done` 40 seconds after creation and
+before its 90-second expiry. A later status poll retrieved the completed
+result. This is normal delayed-poll recovery for one read request; it does not
+test an agent, Worker or D1 outage.
+
 On 2026-12-23, two controlled live Workspace list collisions were run after
 checking that D1 had zero unexpired jobs. In the two-request collision, one
 request returned `queue_full` and one completed. In a four-request burst, one

@@ -116,8 +116,14 @@ shared outstanding-job cap matches the agent cadence, and one hash-bound
 create plus read-back completed with matching audit evidence. After Bridge
 connector reauthentication on 2026-12-23, a current read-back and synthetic
 missing-file refusal also completed, with the refusal confirmed in D1. Local
-contract fixtures pass. Production concurrency/restart qualification remains
-open; Worker logs are disabled, so these requests cannot be attributed to v44.**
+contract fixtures pass. Direct production checks refused wrong method, content
+type and malformed JSON without inserting a nonce or Workspace job. One read
+timed out to `pending` at the MCP wait boundary and completed in D1 40 seconds
+after creation, before expiry. The active Worker source and D1 primary key
+show signature-bound nonce deduplication returning `409 replay`, but a
+duplicate signed request was not generated. Production concurrency/restart
+qualification remains open; Worker logs are disabled, so Workspace requests
+cannot be attributed to v44.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded
