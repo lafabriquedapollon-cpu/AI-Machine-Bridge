@@ -133,8 +133,10 @@ input, refusal, and recovery; live use is opt-in and auditable.
 **Status: commit and draft-preparation audits are failure-atomic, the
 one-job global backpressure guard is active, and the Workspace read-result
 contract now matches the installed agent. A production create and read-back
-completed. Production concurrency, restart, D1-failure, and expiry-race
-qualification remain open.**
+completed. After reconnecting Bridge on 2026-12-23, a controlled pair of
+concurrent production list requests produced one `queue_full` refusal and one
+completed job, verified in D1. Higher-concurrency fairness, restart,
+D1-failure and expiry-race qualification remain open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,
