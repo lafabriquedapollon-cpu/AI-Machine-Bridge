@@ -176,9 +176,17 @@ an isolated VM. A failed gate keeps the capability disabled.
 
 ### A6 — Autonomy release gate
 
-**Status: staging soak and release admission not started. A single bounded
-production create/read-back is evidence for that narrow operation, not a
-soak or release qualification.**
+**Status: a staging availability/isolation baseline passed 30/30 read-only
+health checks on 2026-12-23. Staging workload soak and release admission are
+not started. A single bounded production create/read-back is evidence for that
+narrow operation, not a soak or release qualification.**
+
+- The J1-H staging Worker is independently deployed with its own D1 and
+  Durable Object bindings. Thirty consecutive `/health` requests succeeded
+  without HTTP errors (207–578 ms) and all reported `stage: j1h-isolated`,
+  `production: false`, `d1: true` and `do_bound: true`. This establishes a
+  reachable isolated staging baseline only; it did not submit a job, exercise
+  authentication, test revocation or pause/resume, or run an outage soak.
 
 - Run a private staging soak with bounded workload, monitoring, rate limits,
   human-readable status, revocation, and owner-controlled pause/resume.
