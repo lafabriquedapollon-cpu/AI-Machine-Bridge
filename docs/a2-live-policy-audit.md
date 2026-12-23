@@ -18,6 +18,10 @@ contract suite remains incomplete.
   uses create-new semantics and refuses overwrites; content is capped at 4 KiB.
 - D1 records `prepared`, `submitted` and `completed` events. The live job schema
   permits `draft`, `pending`, `leased`, `done`, `cancelled` and `expired`.
+- The current production D1 schema declares `agent_nonces.nonce` as the
+  primary key. This enforces unique nonce storage, but by itself does not prove
+  live signature verification or duplicate-request refusal; replay remains an
+  open qualification case.
 
 ## Atomicity and backpressure
 
