@@ -61,6 +61,15 @@ read-only reachability and a point-in-time task state; they do not prove
 continuous uptime, live retry after a production outage, or end-to-end
 Workspace create approval.
 
+On 2026-12-23, a direct read-only `/health` sample against the configured
+Worker host returned 40 responses: 2 included the presence freshness fields
+and both reported `online` at ages 49 and 69 seconds; 38 returned the v39
+static shape. There were no HTTP errors. The Cloudflare deployment API
+independently confirmed v39/v43 at 95/5. The installed Presence log also
+recorded a successful heartbeat at 09:30 UTC. The Bridge MCP connector itself
+required reauthentication during this check, so these observations do not
+replace a fresh signed-tool call or add outage-recovery evidence.
+
 ## Evidence
 
 The reliability helper fixture passed 14/14 checks against public agents and a
