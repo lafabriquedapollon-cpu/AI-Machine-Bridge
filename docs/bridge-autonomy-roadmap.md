@@ -182,11 +182,13 @@ not started. A single bounded production create/read-back is evidence for that
 narrow operation, not a soak or release qualification.**
 
 - The J1-H staging Worker is independently deployed with its own D1 and
-  Durable Object bindings. Thirty consecutive `/health` requests succeeded
-  without HTTP errors (207–578 ms) and all reported `stage: j1h-isolated`,
-  `production: false`, `d1: true` and `do_bound: true`. This establishes a
-  reachable isolated staging baseline only; it did not submit a job, exercise
-  authentication, test revocation or pause/resume, or run an outage soak.
+  Durable Object bindings. Its staging D1 currently has no Workspace jobs;
+  Worker logs and traces are disabled. Thirty consecutive `/health` requests
+  succeeded without HTTP errors (207–578 ms) and all reported
+  `stage: j1h-isolated`, `production: false`, `d1: true` and `do_bound: true`.
+  This establishes a reachable isolated staging baseline only; it did not
+  submit a job, exercise authentication, test revocation or pause/resume, or
+  run an outage soak. Monitoring must be configured before workload soak.
 
 - Run a private staging soak with bounded workload, monitoring, rate limits,
   human-readable status, revocation, and owner-controlled pause/resume.
