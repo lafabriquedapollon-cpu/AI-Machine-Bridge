@@ -110,8 +110,11 @@ unbounded work; allowed reads and denied paths have repeatable evidence.
 
 **Status: v39/v43 are active at 95/5. Draft preparation/audit is atomic, the
 shared outstanding-job cap matches the agent cadence, and one hash-bound
-create plus read-back completed with matching audit evidence. Local contract
-fixtures pass. Production concurrency/restart qualification remains open.**
+create plus read-back completed with matching audit evidence. After Bridge
+connector reauthentication on 2026-12-23, a current read-back and synthetic
+missing-file refusal also completed, with the refusal confirmed in D1. Local
+contract fixtures pass. Production concurrency/restart qualification remains
+open; Worker logs are disabled, so these requests cannot be attributed to v43.**
 
 - Admit only named operations over the configured workspace, with explicit
   user approval, signed jobs, replay protection, expiry, idempotency, bounded

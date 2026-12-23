@@ -103,3 +103,32 @@ The live Bridge connector returned `UNAUTHORIZED` for both ping and scheduled
 task inspection during this recheck. No new live Windows or Workspace action
 was run. Resume version-attributed A2/A3 checks after connector
 reauthentication.
+
+## Live connector recovery and refusal check (2026-12-23)
+
+After the Bridge connector was reauthenticated, `ping` returned the Windows
+agent online in `presence_only` mode with `remote_commands: false`.
+`get_system_info` completed. `get_bridge_tasks` completed with Presence Ready
+and Commands, Files and Workspace Running, all at Limited run level. The
+bounded Workspace listing and PC resource read also completed; the resource
+result showed 8 processors, 1,308 MB free RAM and 16.4 GB free on C:.
+
+The previously approved proof file was read again and returned the exact
+103-byte content and SHA-256
+`77f3f04f44031a2d15d1745e814a1c7d475da11b02e9370c29fc5e08ec2865cb`.
+A read for the synthetic nonexistent filename
+`AIMB_A2_MISSING_PROBE_20261223_3F6A92C1.txt` completed with `not_found`.
+Read-only D1 inspection confirmed that exact request as
+`read_workspace_text`, `done`, with result error `not_found`.
+The D1 row for the proof-file read-back is also `done`, with `result_ok: 1`,
+size 103 and the same file-content SHA-256 returned by the live tool.
+
+The deployment remains v39/v43 at 95/5 and Worker request logs are disabled,
+so neither Workspace request can be attributed to v43. This adds live
+bounded-read and refusal evidence, but does not close A2: replay, malformed
+input, timeout and recovery behavior remain open.
+
+Cloudflare exposes a version URL for v43, but its exact-version `/health`
+request returned HTTP 421 `invalid_host` from the Worker's host guard. No
+allowlist or deployment change was made. A2 therefore still needs a safe way
+to attribute candidate traffic before v43 can be qualified directly.
