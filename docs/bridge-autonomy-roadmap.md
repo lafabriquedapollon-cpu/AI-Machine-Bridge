@@ -135,8 +135,10 @@ one-job global backpressure guard is active, and the Workspace read-result
 contract now matches the installed agent. A production create and read-back
 completed. After reconnecting Bridge on 2026-12-23, a controlled pair of
 concurrent production list requests produced one `queue_full` refusal and one
-completed job, verified in D1. Higher-concurrency fairness, restart,
-D1-failure and expiry-race qualification remain open.**
+completed job. A four-request burst produced three `queue_full` refusals and
+one completed job. D1 confirmed exactly two accepted jobs across both tests,
+both `done`. Fairness across requesters, restart, D1-failure and expiry-race
+qualification remain open.**
 
 - Verify the production protocol matches the tested request/result contract.
 - Cover queue fairness, concurrent jobs, worker restart, expiry, retry,

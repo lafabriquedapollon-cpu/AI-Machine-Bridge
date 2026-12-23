@@ -67,12 +67,14 @@ recovery.
 - The first read failure and corrected retry demonstrate recovery from this
   validator mismatch, but do not qualify recovery from Worker/D1 outages.
 
-On 2026-12-23, after confirming zero unexpired Workspace jobs in D1, two
-`list_workspace_files` requests were issued concurrently through the live
-connector. One was rejected with `queue_full`; the other completed. D1
-confirmed exactly one accepted job, `list_workspace_files` in `done` state.
-This qualifies the one-job cap for this controlled two-request collision. It
-does not establish burst fairness, higher-concurrency behavior, Worker/D1
-restart recovery or an outage soak.
+On 2026-12-23, two controlled live Workspace list collisions were run after
+checking that D1 had zero unexpired jobs. In the two-request collision, one
+request returned `queue_full` and one completed. In a four-request burst, one
+request was admitted and completed while three returned `queue_full`. A
+read-only D1 aggregate found two accepted `list_workspace_files` jobs in the
+window, both in `done` state. No refused request created a job. This qualifies
+the one-job admission cap and bounded backpressure for these two collision
+sizes. Fairness across independent requesters, higher load, Worker/D1 restart
+recovery and outage soak remain unqualified.
 
 Keep A3 open until those production resilience cases have repeatable evidence.
