@@ -11,6 +11,9 @@ if ([IO.Path]::GetFileName($full) -cne 'agent' -or
     [IO.Path]::GetDirectoryName($parent) -ine $tempRoot -or
     [IO.Path]::GetFileName($parent) -cnotmatch '^aimb-r17-[a-f0-9]{16}$') { throw 'fixture_root_guard' }
 $configPath = Join-Path $full 'config.json'
+if (-not (Get-PSDrive -Name Cert -ErrorAction SilentlyContinue)) {
+    $null = New-PSDrive -Name Cert -PSProvider 'Microsoft.PowerShell.Security\Certificate' -Root '\' -ErrorAction Stop
+}
 if ($Action -eq 'Create') {
     if (-not [IO.Directory]::Exists($full) -or [IO.File]::Exists($configPath)) { throw 'fixture_config_guard' }
     $subject = 'CN=AIMB-R17-' + [guid]::NewGuid().ToString('N')
