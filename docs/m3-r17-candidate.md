@@ -38,5 +38,5 @@ four source hashes and parses passed; the staged copy had one loopback URL and
 three bounded cycles; all three signed Workspace jobs received ACKs; the
 synthetic file contents matched; and the temporary certificate cleanup passed.
 The ephemeral ZIP SHA-256 was
-`61d02af807e0e679518f1eabad6fc45504695def0b93ebc2bc5a4a34b43f0e7f`. The ZIP
+`fe9ed33caaa82c6cb87199fd95635ce6263b419dacb3fc6b1a4af84f879b482d`. The ZIP
 and fixture tree were removed after the run.

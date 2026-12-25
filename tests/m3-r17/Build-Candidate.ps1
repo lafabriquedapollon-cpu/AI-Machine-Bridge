@@ -9,6 +9,12 @@ $output = [IO.Path]::GetFullPath($OutputPath)
 $outputParent = [IO.Path]::GetDirectoryName($output)
 if ([string]::IsNullOrWhiteSpace($outputParent) -or [IO.File]::Exists($output)) { throw 'candidate_output_guard' }
 [void][IO.Directory]::CreateDirectory($outputParent)
+function Get-CandidateFileSha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
+}
 
 $sources = [ordered]@{
     'payload/workspace-agent.ps1' = 'src/AimbWorkspaceAgent.ps1'
@@ -23,7 +29,7 @@ $entries = @(
         $tokens = $null; $errors = $null
         $null = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
         if ($errors.Count -ne 0) { throw 'candidate_source_parse' }
-        [ordered]@{ name = $name; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        [ordered]@{ name = $name; sha256 = Get-CandidateFileSha256 $path }
     }
 )
 $manifest = [ordered]@{ schema = 'aimb-workspace-candidate-v1'; scope = 'workspace-only'; files = $entries }
@@ -57,4 +63,4 @@ try {
         if ($actual -cne $expected) { throw 'candidate_archive_hash' }
     }
 } finally { $verified.Dispose() }
-Write-Output ('R17_PACKAGE: 4/4 source files, 1 manifest; sha256=' + (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant())
+Write-Output ('R17_PACKAGE: 4/4 source files, 1 manifest; sha256=' + (Get-CandidateFileSha256 $output))
