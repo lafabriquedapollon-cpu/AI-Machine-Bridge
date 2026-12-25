@@ -1,0 +1,31 @@
+name: AIMB M3 R17 install and rollback
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/bridge-autonomy-roadmap
+    paths:
+      - 'src/AimbWorkspaceAgent.ps1'
+      - 'tests/m3-r17/**'
+      - '.github/workflows/aimb-m3-r17-lifecycle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-install-rollback:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Rehearse R17 install, scheduled run, and rollback
+        shell: powershell
+        run: |
+          node tests/m3-r17/signed-loopback.mjs --lifecycle
+          if ($LASTEXITCODE -ne 0) { throw 'r17_lifecycle_failed' }

@@ -19,6 +19,8 @@ const powershellExe = join(process.env.WINDIR || 'C:\\Windows', 'System32', 'Win
 const manageCert = join(fixture, 'Manage-FixtureCertificate.ps1');
 const stage = join(fixture, 'Stage-Candidate.ps1');
 const build = join(fixture, 'Build-Candidate.ps1');
+const lifecycleScript = join(fixture, 'Test-InstalledLifecycle.ps1');
+const lifecycle = process.argv.includes('--lifecycle');
 const device = 'ci-m3-r17-isolated';
 const original = 'fixture-é';
 const created = 'fixture-created';
@@ -90,18 +92,21 @@ try {
   publicKey=new X509Certificate(await readFile(join(agentRoot,'public.cer'))).publicKey;
   await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
   runPs(stage,['-FixtureRoot',agentRoot,'-ArchivePath',archive,'-Port',String(server.address().port)]);
-  const child=spawn(powershellExe,['-NoProfile','-NonInteractive','-File',join(agentRoot,'workspace-agent.ps1')],{
+  const script=lifecycle?lifecycleScript:join(agentRoot,'workspace-agent.ps1');
+  const scriptArgs=lifecycle?['-FixtureRoot',tmp,'-StageRoot',agentRoot,'-Port',String(server.address().port)]:[];
+  const child=spawn(powershellExe,['-NoProfile','-NonInteractive','-File',script,...scriptArgs],{
     cwd:repo,stdio:'inherit',env:{...process.env,USERPROFILE:tmp,HOME:tmp}
   });
-  const timer=setTimeout(()=>child.kill(),60000);
+  const timer=setTimeout(()=>child.kill(),lifecycle?180000:60000);
   try {
     await new Promise((yes,no)=>{child.once('error',no);child.once('exit',code=>code===0?yes():no(Error('candidate_failed_'+code)));});
   } finally { clearTimeout(timer); }
   if(completed!==3||validPoll!==3||malformed!==0||leased)throw Error('peer_counts_mismatch');
-  const log=await readFile(join(agentRoot,'workspace-agent.log'),'utf8');
+  const logRoot=lifecycle?join(tmp,'installed'):agentRoot;
+  const log=await readFile(join(logRoot,'workspace-agent.log'),'utf8');
   if((log.match(/channel=workspace event=ack_received /g)||[]).length!==3||/event=(error|blocked|ack_missing) /.test(log)||/channel=projects /.test(log))throw Error('startup_trace');
   if(await readFile(join(workspace,'created.txt'),'utf8')!==created)throw Error('created_file_mismatch');
-  console.log('R17_STARTUP: 3/3 signed ACK; Workspace only; isolated temp profile');
+  console.log(lifecycle?'R17_LIFECYCLE: 3/3 signed ACK; scheduled task install and rollback passed':'R17_STARTUP: 3/3 signed ACK; Workspace only; isolated temp profile');
 } finally {
   server.closeAllConnections();
   await new Promise(yes=>server.close(()=>yes()));
