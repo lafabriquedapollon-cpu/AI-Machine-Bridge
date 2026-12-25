@@ -105,6 +105,8 @@ try {
 } finally {
   server.closeAllConnections();
   await new Promise(yes=>server.close(()=>yes()));
-  try { runPs(manageCert,['-Action','Remove','-FixtureRoot',agentRoot]); } catch { }
+  let cleanupError;
+  try { runPs(manageCert,['-Action','Remove','-FixtureRoot',agentRoot]); } catch (error) { cleanupError=error; }
   await rm(tmp,{recursive:true,force:true});
+  if(cleanupError)throw Error('fixture_cleanup_failed',{cause:cleanupError});
 }

@@ -11,10 +11,13 @@ $thumbprint = ([string]$config.certificate_thumbprint).Replace(' ', '').ToUpperI
 if ($deviceId.Length -lt 1 -or $deviceId.Length -gt 128 -or $deviceId -match '[\x00-\x1f]' -or
     $thumbprint -cnotmatch '^[A-F0-9]{40}$') { throw 'agent_config_invalid' }
 
-if (-not (Get-PSDrive -Name Cert -ErrorAction SilentlyContinue)) {
-    $null = New-PSDrive -Name Cert -PSProvider 'Microsoft.PowerShell.Security\Certificate' -Root '\' -ErrorAction Stop
-}
-$certificate = Get-Item -LiteralPath ('Cert:\CurrentUser\My\' + $thumbprint) -ErrorAction Stop
+$store = New-Object Security.Cryptography.X509Certificates.X509Store('My', 'CurrentUser')
+try {
+    $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+    $matches = @($store.Certificates | Where-Object { $_.Thumbprint.Replace(' ', '').ToUpperInvariant() -ceq $thumbprint })
+    if ($matches.Count -ne 1) { throw 'signing_certificate_missing' }
+    $certificate = New-Object Security.Cryptography.X509Certificates.X509Certificate2($matches[0])
+} finally { $store.Close() }
 if (-not $certificate.HasPrivateKey) { throw 'signing_key_missing' }
 if ($config.PSObject.Properties['fixture_subject'] -and $certificate.Subject -cne [string]$config.fixture_subject) {
     throw 'fixture_subject_mismatch'
