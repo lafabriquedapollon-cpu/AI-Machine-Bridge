@@ -11,6 +11,7 @@ $thumbprint = ([string]$config.certificate_thumbprint).Replace(' ', '').ToUpperI
 if ($deviceId.Length -lt 1 -or $deviceId.Length -gt 128 -or $deviceId -match '[\x00-\x1f]' -or
     $thumbprint -cnotmatch '^[A-F0-9]{40}$') { throw 'agent_config_invalid' }
 
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $certificate = Get-Item -LiteralPath ('Cert:\CurrentUser\My\' + $thumbprint) -ErrorAction Stop
 if (-not $certificate.HasPrivateKey) { throw 'signing_key_missing' }
 if ($config.PSObject.Properties['fixture_subject'] -and $certificate.Subject -cne [string]$config.fixture_subject) {
