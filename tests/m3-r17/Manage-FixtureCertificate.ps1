@@ -4,7 +4,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $full = [IO.Path]::GetFullPath($FixtureRoot)
 $parent = [IO.Path]::GetDirectoryName($full)
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')

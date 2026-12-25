@@ -15,6 +15,7 @@ const tmp = join(tmpdir(), tempName);
 const workspace = join(tmp, 'AI_Machine_Bridge_Workspace');
 const agentRoot = join(tmp, 'agent');
 const archive = join(tmp, 'candidate.zip');
+const powershellExe = join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const manageCert = join(fixture, 'Manage-FixtureCertificate.ps1');
 const stage = join(fixture, 'Stage-Candidate.ps1');
 const build = join(fixture, 'Build-Candidate.ps1');
@@ -22,7 +23,7 @@ const device = 'ci-m3-r17-isolated';
 const original = 'fixture-é';
 const created = 'fixture-created';
 const sha = s => createHash('sha256').update(s, 'utf8').digest('hex');
-const runPs = (script, args = [], env = process.env) => execFileSync('powershell.exe', [
+const runPs = (script, args = [], env = process.env) => execFileSync(powershellExe, [
   '-NoProfile', '-NonInteractive', '-File', script, ...args
 ], {cwd: repo, env, stdio: 'inherit'});
 const jobs = [
@@ -89,7 +90,7 @@ try {
   publicKey=new X509Certificate(await readFile(join(agentRoot,'public.cer'))).publicKey;
   await new Promise((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
   runPs(stage,['-FixtureRoot',agentRoot,'-ArchivePath',archive,'-Port',String(server.address().port)]);
-  const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',join(agentRoot,'workspace-agent.ps1')],{
+  const child=spawn(powershellExe,['-NoProfile','-NonInteractive','-File',join(agentRoot,'workspace-agent.ps1')],{
     cwd:repo,stdio:'inherit',env:{...process.env,USERPROFILE:tmp,HOME:tmp}
   });
   const timer=setTimeout(()=>child.kill(),60000);
