@@ -17,3 +17,12 @@ This qualifies only the tested R17 bytes and this synthetic install/rollback
 path. It does not install the owner’s agent, contact the production Worker,
 test staging/Auth0, establish crash-safe rollback, recover an owner certificate,
 or qualify POC3/4 admission.
+
+## Hosted verification — 2026-12-25
+
+The Windows 2025 lifecycle workflow passed on commit
+`f12d12dbae7bdba9cf7f1f70e4652db37a2ea871`:
+[run 51823341645](https://github.com/lafabriquedapollon-cpu/AI-Machine-Bridge/actions/runs/51823341645).
+It reported baseline pass, 5/5 candidate files installed, 3/3 signed ACKs
+under the temporary task, exact baseline rollback, baseline restart, task
+cleanup, and temporary certificate/private-key cleanup.

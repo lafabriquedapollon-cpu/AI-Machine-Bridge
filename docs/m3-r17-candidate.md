@@ -40,3 +40,10 @@ synthetic file contents matched; and the temporary certificate cleanup passed.
 The ephemeral ZIP SHA-256 was
 `344250b88472c82cecd949c4f5aeac7518fb1a7d9219a44e3f6c8f6cdecf5bf7`. The ZIP
 and fixture tree were removed after the run.
+
+## Hosted startup verification — 2026-12-25
+
+The Windows hosted workflow passed on commit `f12d12dbae7bdba9cf7f1f70e4652db37a2ea871`:
+[run 51823341586](https://github.com/lafabriquedapollon-cpu/AI-Machine-Bridge/actions/runs/51823341586).
+It verified all four source hashes and parses, loopback-only staging, three
+bounded cycles, 3/3 signed ACKs, and fixture certificate cleanup.
